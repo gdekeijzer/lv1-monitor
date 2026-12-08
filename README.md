@@ -23,7 +23,12 @@ npm run web:dev            # Vite-devserver met hot reload; zet de bridge apart 
 Muzikant: kies je mix, dan een groep, dan het volume (zoals een DP48/Aviom). "Kanalen" geeft
 losse faders (tik op een kanaalnaam voor de pan), "Master" het aux-niveau en mute, "EQ" de vier
 banden van de aux-EQ (gain en frequentie). Engineer (`#/engineer`): groepen per mix maken en
-bewerken; vraagt een pincode als de bridge er een heeft. Toevoegen aan het beginscherm maakt er een app van (manifest + service worker).
+bewerken, en telefoons aan een mix koppelen; vraagt een pincode als de bridge er een heeft.
+
+Met een pincode zit elke telefoon vast aan de eerste mix die hij kiest, zodat niemand per
+ongeluk andermans mix verstelt. Alleen de engineer kan een telefoon losmaken, aan een andere
+mix koppelen of hernoemen (lijst "Telefoons" op het engineerscherm). Koppelingen staan in
+`data/devices.json`. Dit voorkomt vergissingen; het is geen beveiliging tegen opzet. Toevoegen aan het beginscherm maakt er een app van (manifest + service worker).
 Faders en schuiven slepen relatief (geen sprong bij aanraken); dubbeltik zet terug (0 dB, C).
 
 ### Daemon
@@ -49,10 +54,14 @@ WebSocket op `ws://<bridge>:8080/ws`, JSON. Volledige berichtdefinities in
 | `{"type":"defineGroup","aux":0,"group":{"name":"Drums","members":[…]}}` | `deleteGroup` met `id` |
 | `{"type":"setGroup","aux":0,"id":"…","value":-4}` | groepspositie in dB, `endGroup` bij loslaten |
 | `{"type":"login","pin":"1234"}` | engineer worden; antwoord `role`. Na 5 foute pogingen sluit de bridge de verbinding |
+| `{"type":"identify","device":"<id>","name":"iPhone"}` | apparaat aanmelden (vóór `subscribe`); antwoord `device` |
+| `{"type":"listDevices"}` | engineer: apparatenlijst, daarna `devices` bij elke wijziging |
+| `{"type":"setDevice","device":"<id>","aux":1,"name":"Jan"}` | engineer: koppelen (`aux: null` = los) of hernoemen; `forgetDevice` |
 
-Groepen maken en verwijderen mag alleen een engineer; de rest (eigen mix bedienen) iedereen.
+Groepen en apparaten beheren mag alleen een engineer. Met een pincode mag een muzikant alleen
+`subscribe` op de aux van zijn apparaat (een los apparaat raakt vast aan de eerste die het kiest).
 
-De bridge stuurt `hello` (met `role` en `pinRequired`), `role`, `console`, `state`, `status`, `send`, `channels`, `master`, `eq`,
+De bridge stuurt `hello` (met `role` en `pinRequired`), `role`, `device`, `devices`, `console`, `state`, `status`, `send`, `channels`, `master`, `eq`,
 `groups`, `group`, en `ack`/`error` als het verzoek een `req` had. Je eigen wijzigingen krijg
 je 500 ms niet als terugmelding, zodat een fader onder je vinger niet terugspringt. Kanalen die
 een groepsbeweging meeneemt krijg je wél terug.

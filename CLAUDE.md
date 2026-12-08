@@ -94,7 +94,8 @@ src/protocol/          osc.ts (OSC 1.0), framing.ts, messages.ts (bouwers + pars
                        lv1-client.ts (verbinding, handshake, ping, herverbinden, afremmen)
 src/bridge/            groups.ts (GroupMover, dB-groepen), aux-pool.ts (verbinding per aux),
                        api.ts (WebSocket-berichten), server.ts (HTTP /health + ws /ws),
-                       group-store.ts (groepen in data/groups.json), main.ts (daemon)
+                       group-store.ts (groepen in data/groups.json), device-store.ts
+                       (telefoons en hun aux in data/devices.json), main.ts (daemon)
 web/                   PWA (Preact + Vite): store.ts (ws-verbinding en stand), fader.tsx
                        (fadercurve: 0,75 = 0 dB), app.tsx (muzikant + engineer op #/engineer).
                        Types gedeeld met de bridge via src/bridge/api.ts. Build → web/dist.
@@ -113,10 +114,12 @@ research/*.pcap        captures per scenario (nummers uit het testplan)
 - Gekozen: Preact + Vite (2026-12-08). Bridge serveert web/dist.
 - Werkt tegen de nep-LV1: mix kiezen, groepen maken (engineer), groep/kanaal/master/mute,
   pan (tik op kanaalnaam), aux-EQ (4 banden, gain + freq).
-- Rollen: engineer-pincode via --engineer-pin / LV1_ENGINEER_PIN; alleen defineGroup en
-  deleteGroup vragen engineer. Geen pincode = iedereen engineer.
-- Nog open: shows/profielen, HTTPS (service worker werkt op iOS alleen via HTTPS of localhost),
-  per-muzikant beperken tot de eigen aux.
+- Rollen: engineer-pincode via --engineer-pin / LV1_ENGINEER_PIN; groepen en apparaten beheren
+  vraagt engineer. Geen pincode = iedereen engineer en niemand zit vast.
+- Telefoon vast aan één aux (besloten 2026-12-08): de app heeft een eigen apparaat-ID
+  (localStorage), meldt zich met identify; de eerste gekozen aux wordt de zijne. Alleen de
+  engineer wisselt of maakt los. Tegen vergissingen, niet tegen opzet. data/devices.json.
+- Nog open: shows/profielen, HTTPS (service worker werkt op iOS alleen via HTTPS of localhost).
 
 ## Fase 1 (bridge, gebouwd)
 Bridge-daemon in Node.js:

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
-import { Bridge, chKey, type AppState, type ChannelState, type GroupState } from './store.ts';
+import { Bridge, chKey, type AppState, type ChannelState, type DeviceInfo, type GroupState } from './store.ts';
 import { Fader, Meter, Slider, fmtDb, fmtHz, fmtPan } from './fader.tsx';
 
 const bridge = new Bridge();
@@ -24,46 +24,23 @@ function useHash(): string {
   return h;
 }
 
-const AUX_KEY = 'lv1monitor.aux';
-function savedAux(): number | undefined {
-  try {
-    const v = localStorage.getItem(AUX_KEY);
-    return v === null ? undefined : Number(v);
-  } catch {
-    return undefined;
-  }
-}
-function saveAux(aux: number | undefined) {
-  try {
-    if (aux === undefined) localStorage.removeItem(AUX_KEY);
-    else localStorage.setItem(AUX_KEY, String(aux));
-  } catch {
-    /* privémodus */
-  }
-}
-
 export function App() {
   const s = useApp();
   const hash = useHash();
   const engineer = hash.startsWith('#/engineer');
-
-  useEffect(() => {
-    if (s.aux === undefined) {
-      const a = savedAux();
-      if (a !== undefined) bridge.selectAux(a);
-    }
-  }, []);
+  const locked = !!s.device?.locked && s.role !== 'engineer';
 
   const auxName = s.console?.auxes.find((a) => a.index === s.aux)?.name;
-  const choose = (aux: number | undefined) => {
-    saveAux(aux);
-    bridge.selectAux(aux);
-  };
+  const choose = (aux: number | undefined) => bridge.selectAux(aux);
 
   return (
     <div class="app">
       <header class="topbar">
-        {s.aux !== undefined ? (
+        {s.aux !== undefined && locked ? (
+          <span class="aux-name" title="Vastgezet op deze telefoon; de engineer kan wisselen">
+            {auxName ?? `Aux ${s.aux + 1}`}
+          </span>
+        ) : s.aux !== undefined ? (
           <button class="aux-name" onClick={() => choose(undefined)} title="Andere mix kiezen">
             {auxName ?? `Aux ${s.aux + 1}`} <span class="chev">▾</span>
           </button>
@@ -104,6 +81,9 @@ function AuxPicker({ s, onPick }: { s: AppState; onPick: (aux: number) => void }
   return (
     <main class="picker">
       <h1>Welke mix is van jou?</h1>
+      {s.pinRequired && s.role !== 'engineer' && (
+        <p class="hint">Je keuze wordt op deze telefoon vastgezet. Daarna kan alleen de engineer wisselen.</p>
+      )}
       {auxes.length === 0 && <div class="empty">{s.conn === 'open' ? 'Wachten op de LV1…' : 'Verbinden met de bridge…'}</div>}
       <div class="grid">
         {auxes.map((a) => (
@@ -395,12 +375,79 @@ function Engineer({ s }: { s: AppState }) {
         ))}
         {s.groups.length === 0 && <li class="empty">Nog geen groepen. Muzikanten zien dan alleen losse kanalen.</li>}
       </ul>
-      <div class="actions">
+      <div class="actions inline">
         <button class="primary" onClick={() => setEditing({ name: '', members: new Set() })}>
           + Nieuwe groep
         </button>
         {s.pinRequired && <button onClick={() => bridge.logout()}>Uitloggen</button>}
       </div>
+      <Devices s={s} />
     </main>
+  );
+}
+
+function ago(t: number): string {
+  const min = Math.round((Date.now() - t) / 60000);
+  if (min < 1) return 'net';
+  if (min < 60) return `${min} min geleden`;
+  const h = Math.round(min / 60);
+  return h < 48 ? `${h} uur geleden` : `${Math.round(h / 24)} dagen geleden`;
+}
+
+function Devices({ s }: { s: AppState }) {
+  useEffect(() => {
+    bridge.watchDevices(true);
+    return () => bridge.watchDevices(false);
+  }, []);
+  const auxes = s.console?.auxes ?? [];
+  const list = s.devices ?? [];
+  const rename = (d: DeviceInfo) => {
+    const name = prompt('Naam van dit apparaat', d.name)?.trim();
+    if (name && name !== d.name) bridge.setDevice(d.id, { name });
+  };
+  return (
+    <section class="devices">
+      <h2>Telefoons</h2>
+      {s.pinRequired ? (
+        <p class="hint">Een telefoon zit vast aan de eerste mix die hij kiest. Hier kun je dat wijzigen of losmaken.</p>
+      ) : (
+        <p class="hint">De bridge heeft geen pincode, dus niemand zit vast. Start hem met --engineer-pin om telefoons vast te zetten.</p>
+      )}
+      <ul class="device-list">
+        {list.map((d) => (
+          <li key={d.id} class={d.online ? 'online' : ''}>
+            <span class={`dot ${d.online ? 'ok' : 'idle'}`} aria-label={d.online ? 'verbonden' : 'niet verbonden'} />
+            <button class="device-name" onClick={() => rename(d)} title="Hernoemen">
+              <strong>{d.name}</strong>
+              <span>{d.id === s.device?.id ? 'dit apparaat' : d.online ? 'verbonden' : ago(d.lastSeen)}</span>
+            </button>
+            <select
+              value={d.aux === null ? '' : String(d.aux)}
+              onChange={(e) => {
+                const v = (e.target as HTMLSelectElement).value;
+                bridge.setDevice(d.id, { aux: v === '' ? null : Number(v) });
+              }}
+            >
+              <option value="">los</option>
+              {auxes.map((a) => (
+                <option key={a.index} value={a.index}>
+                  {a.name}
+                </option>
+              ))}
+              {d.aux !== null && !auxes.some((a) => a.index === d.aux) && <option value={d.aux}>Aux {d.aux + 1}</option>}
+            </select>
+            <button
+              class="forget"
+              title="Vergeten"
+              aria-label={`${d.name} vergeten`}
+              onClick={() => confirm(`"${d.name}" vergeten?`) && bridge.forgetDevice(d.id)}
+            >
+              ×
+            </button>
+          </li>
+        ))}
+        {list.length === 0 && <li class="empty">Nog geen telefoons gezien.</li>}
+      </ul>
+    </section>
   );
 }

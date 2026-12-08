@@ -19,6 +19,12 @@ export type ClientMessage = Req &
   (
     /** Engineer worden met de pincode van de bridge (--engineer-pin). */
     | { type: 'login'; pin: string }
+    /**
+     * Dit apparaat aanmelden met een eigen, blijvend ID. Antwoord: `device`. Met een pincode
+     * op de bridge zit een muzikant daarna vast aan één aux: de eerste die hij kiest, of die
+     * de engineer toewijst.
+     */
+    | { type: 'identify'; device: string; name?: string }
     | { type: 'subscribe'; aux: number }
     | { type: 'unsubscribe'; aux: number }
     | { type: 'setSend'; aux: number; ch: ChannelRef; gain?: number; on?: boolean; pan?: number }
@@ -27,6 +33,11 @@ export type ClientMessage = Req &
     /** Alleen engineer. */
     | { type: 'defineGroup'; aux: number; group: { id?: string; name: string; members: ChannelRef[] } }
     | { type: 'deleteGroup'; aux: number; id: string }
+    /** Alleen engineer: lijst van apparaten opvragen en daarna wijzigingen blijven ontvangen. */
+    | { type: 'listDevices' }
+    /** Alleen engineer: apparaat hernoemen of aan een aux koppelen (null = losmaken). */
+    | { type: 'setDevice'; device: string; name?: string; aux?: number | null }
+    | { type: 'forgetDevice'; device: string }
     /** Groepspositie in dB (begint op 0). Kanalen schuiven mee met (positie − positie bij begin gebaar). */
     | { type: 'setGroup'; aux: number; id: string; value: number }
     /** Loslaten; anders eindigt het gebaar na 500 ms zonder beweging. */
@@ -40,6 +51,15 @@ export interface ConsoleInfo {
   auxes: { index: number; name: string }[];
 }
 
+export interface DeviceInfo {
+  id: string;
+  name: string;
+  /** null = los: mag zelf een mix kiezen. */
+  aux: number | null;
+  lastSeen: number;
+  online: boolean;
+}
+
 export interface GroupState extends GroupDef {
   position: number;
 }
@@ -48,6 +68,9 @@ export type ServerMessage =
   /** pinRequired false: de bridge heeft geen pincode, iedereen is engineer. */
   | { type: 'hello'; protocol: number; console: ConsoleInfo; role: Role; pinRequired: boolean }
   | { type: 'role'; role: Role }
+  /** Dit apparaat: naam en aux. `locked`: als muzikant vast aan `aux` (alleen engineer wisselt). */
+  | { type: 'device'; id: string; name: string; aux: number | null; locked: boolean }
+  | { type: 'devices'; devices: DeviceInfo[] }
   | { type: 'console'; console: ConsoleInfo }
   | { type: 'state'; aux: number; status: Lv1Status; snapshot?: MixSnapshot; groups: GroupState[] }
   | { type: 'status'; aux: number; status: Lv1Status; detail?: string }

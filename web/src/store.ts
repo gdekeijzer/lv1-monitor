@@ -3,12 +3,12 @@
  * daarna opnieuw op de gekozen aux. Eigen wijzigingen worden direct lokaal toegepast
  * (de bridge stuurt ze ons niet terug), faderbewegingen worden samengevoegd tot ~30/s.
  */
-import type { ConsoleInfo, GroupState, Role, ServerMessage } from '../../src/bridge/api.ts';
+import type { ConsoleInfo, DeviceInfo, GroupState, Role, ServerMessage } from '../../src/bridge/api.ts';
 import type { ChannelRef } from '../../src/protocol/messages.ts';
 import type { Lv1Status } from '../../src/protocol/lv1-client.ts';
 import type { ChannelState, EqBandState } from '../../src/protocol/mix-state.ts';
 
-export type { ChannelState, GroupState, ConsoleInfo, ChannelRef };
+export type { ChannelState, GroupState, ConsoleInfo, ChannelRef, DeviceInfo };
 
 export const chKey = (c: ChannelRef) => `${c.type}:${c.index}`;
 
@@ -24,10 +24,16 @@ export interface AppState {
   groups: GroupState[];
   role: Role;
   pinRequired: boolean;
+  /** Dit apparaat zoals de bridge het kent. `locked`: vast aan `aux`, alleen de engineer wisselt. */
+  device?: { id: string; name: string; aux: number | null; locked: boolean };
+  /** Apparatenlijst (alleen engineer, na watchDevices). */
+  devices?: DeviceInfo[];
   error?: string;
 }
 
 const PIN_KEY = 'lv1monitor.pin';
+const AUX_KEY = 'lv1monitor.aux';
+const DEVICE_KEY = 'lv1monitor.device';
 const storage = {
   get: (k: string) => {
     try {
@@ -46,13 +52,52 @@ const storage = {
   },
 };
 
+/** Blijvend ID van dit apparaat. Geen crypto.randomUUID: dat bestaat alleen via HTTPS. */
+function deviceId(): string {
+  let id = storage.get(DEVICE_KEY);
+  if (!id || !/^[A-Za-z0-9-]{8,64}$/.test(id)) {
+    const b = crypto.getRandomValues(new Uint8Array(16));
+    id = [...b].map((x) => x.toString(16).padStart(2, '0')).join('');
+    storage.set(DEVICE_KEY, id);
+  }
+  return id;
+}
+
+function deviceName(): string {
+  const ua = navigator.userAgent;
+  if (/iPhone/.test(ua)) return 'iPhone';
+  if (/iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)) return 'iPad';
+  if (/Android/.test(ua)) return 'Android';
+  if (/Mac/.test(ua)) return 'Mac';
+  if (/Windows/.test(ua)) return 'Windows';
+  return 'Apparaat';
+}
+
+function storedAux(): number | undefined {
+  const v = storage.get(AUX_KEY);
+  const n = v === undefined ? NaN : Number(v);
+  return Number.isInteger(n) && n >= 0 ? n : undefined;
+}
+
 type Listener = (s: AppState) => void;
 
 const SEND_INTERVAL_MS = 33;
 
 export class Bridge {
   private ws?: WebSocket;
-  private state: AppState = { conn: 'connecting', channels: [], master: {}, eq: {}, groups: [], role: 'musician', pinRequired: true };
+  private state: AppState = {
+    conn: 'connecting',
+    aux: storedAux(),
+    channels: [],
+    master: {},
+    eq: {},
+    groups: [],
+    role: 'musician',
+    pinRequired: true,
+  };
+  /** Op deze verbinding al geabonneerd (pas na aanmelden, zodat de bridge weet wie we zijn). */
+  private subscribedHere = false;
+  private watching = false;
   private listeners = new Set<Listener>();
   private retry = 0;
   private pending = new Map<string, { msg: object; timer?: ReturnType<typeof setTimeout>; last: number }>();
@@ -86,8 +131,9 @@ export class Bridge {
     this.ws = ws;
     ws.onopen = () => {
       this.retry = 0;
+      this.subscribedHere = false;
       this.set({ conn: 'open' });
-      if (this.state.aux !== undefined) this.raw({ type: 'subscribe', aux: this.state.aux });
+      // Abonneren gebeurt na hello → (login) → identify → device; zie onMessage.
     };
     ws.onmessage = (e) => this.onMessage(JSON.parse(String(e.data)) as ServerMessage);
     ws.onclose = () => {
@@ -146,10 +192,26 @@ export class Bridge {
         // Engineer-apparaat: na herverbinden zelf weer inloggen met de bewaarde pincode.
         const pin = storage.get(PIN_KEY);
         if (pinRequired && pin) this.raw({ type: 'login', pin, req: 'autologin' });
+        // Daarna aanmelden; de bridge verwerkt in volgorde, dus de rol is dan al bekend.
+        this.raw({ type: 'identify', device: deviceId(), name: deviceName(), req: 'identify' });
+        if (this.watching && this.state.role === 'engineer') this.raw({ type: 'listDevices' });
         return;
       }
       case 'role':
         this.set({ role: m.role });
+        if (m.role === 'engineer' && this.watching) this.raw({ type: 'listDevices' });
+        return;
+      case 'device': {
+        const device = { id: m.id, name: m.name, aux: m.aux, locked: m.locked };
+        this.set({ device });
+        if (device.locked && device.aux !== null && device.aux !== this.state.aux) {
+          this.selectAux(device.aux); // de engineer heeft ons (aan een andere mix) gekoppeld
+          this.subscribedHere = true;
+        } else this.subscribeHere();
+        return;
+      }
+      case 'devices':
+        this.set({ devices: m.devices });
         return;
       case 'console':
         this.set({ console: m.console });
@@ -192,6 +254,10 @@ export class Bridge {
           storage.set(PIN_KEY, undefined); // pincode is veranderd
           return;
         }
+        if (m.req === 'identify') {
+          this.subscribeHere(); // oudere bridge zonder apparaten
+          return;
+        }
         clearTimeout(this.errorTimer);
         this.set({ error: m.message });
         this.errorTimer = setTimeout(() => this.set({ error: undefined }), 4000);
@@ -222,11 +288,35 @@ export class Bridge {
     this.ws?.close();
   }
 
+  private subscribeHere() {
+    if (this.subscribedHere) return;
+    this.subscribedHere = true;
+    if (this.state.aux !== undefined) this.raw({ type: 'subscribe', aux: this.state.aux });
+  }
+
+  /** Mix kiezen (undefined = terug naar de keuzelijst). Wordt op dit apparaat onthouden. */
   selectAux(aux: number | undefined) {
     if (this.state.aux === aux) return;
     if (this.state.aux !== undefined) this.raw({ type: 'unsubscribe', aux: this.state.aux });
+    storage.set(AUX_KEY, aux === undefined ? undefined : String(aux));
     this.set({ aux, auxStatus: undefined, channels: [], master: {}, eq: {}, groups: [] });
-    if (aux !== undefined) this.raw({ type: 'subscribe', aux });
+    if (aux !== undefined && this.subscribedHere) this.raw({ type: 'subscribe', aux });
+  }
+
+  // ---------------------------------------------------------------- apparaten (engineer)
+
+  /** Apparatenlijst bijhouden zolang het engineerscherm open is. */
+  watchDevices(on: boolean) {
+    this.watching = on;
+    if (on) this.raw({ type: 'listDevices' });
+  }
+
+  setDevice(device: string, patch: { name?: string; aux?: number | null }) {
+    this.raw({ type: 'setDevice', device, ...patch });
+  }
+
+  forgetDevice(device: string) {
+    this.raw({ type: 'forgetDevice', device });
   }
 
   private patchChannel(ch: ChannelRef, patch: Partial<ChannelState>) {

@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { AuxPool } from './aux-pool.ts';
 import { BridgeServer } from './server.ts';
 import { GroupStore } from './group-store.ts';
+import { DeviceStore } from './device-store.ts';
 
 const argv = process.argv.slice(2);
 const opt = (name: string, def?: string) => {
@@ -54,6 +55,7 @@ const pool = new AuxPool({
 const server = new BridgeServer({
   pool,
   store: new GroupStore(join(dataDir, 'groups.json')),
+  devices: new DeviceStore(join(dataDir, 'devices.json')),
   port: Number(opt('listen', '8080')),
   webRoot,
   engineerPin,

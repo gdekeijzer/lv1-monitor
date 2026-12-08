@@ -7,6 +7,7 @@ import { WebSocket } from 'ws';
 import { AuxPool } from '../src/bridge/aux-pool.ts';
 import { BridgeServer } from '../src/bridge/server.ts';
 import { GroupStore } from '../src/bridge/group-store.ts';
+import { DeviceStore } from '../src/bridge/device-store.ts';
 import type { ServerMessage } from '../src/bridge/api.ts';
 import { FakeLv1, sleep } from './fake-lv1.ts';
 
@@ -56,14 +57,15 @@ class Ws {
   }
 }
 
-async function setup(t: import('node:test').TestContext, storeFile?: string, engineerPin?: string) {
+async function setup(t: import('node:test').TestContext, storeFile?: string, engineerPin?: string, deviceFile?: string) {
   const fake = new FakeLv1();
   const lv1Port = await fake.listen();
   const pool = new AuxPool({
     client: { host: '127.0.0.1', port: lv1Port, discover: false, reconnectMinMs: 50, pingIntervalMs: 100 },
     idleCloseMs: 100,
   });
-  const server = new BridgeServer({ pool, store: new GroupStore(storeFile), host: '127.0.0.1', port: 0, groupIdleMs: 100, engineerPin });
+  const devices = new DeviceStore(deviceFile);
+  const server = new BridgeServer({ pool, store: new GroupStore(storeFile), devices, host: '127.0.0.1', port: 0, groupIdleMs: 100, engineerPin });
   const port = await server.listen();
   pool.start();
   const clients: Ws[] = [];
@@ -79,7 +81,7 @@ async function setup(t: import('node:test').TestContext, storeFile?: string, eng
     await server.close();
     await fake.close();
   });
-  return { fake, pool, server, port, connect };
+  return { fake, pool, server, port, connect, devices };
 }
 
 const subscribed = async (c: Ws, aux: number) => {
@@ -240,11 +242,12 @@ test('engineer-pincode: muzikant mag geen groepen beheren, engineer wel', async 
   const c = await connect();
   const hello = await c.next('hello');
   assert.deepEqual([hello.role, hello.pinRequired], ['musician', true]);
+  c.send({ type: 'identify', device: 'test-device-1' });
   await subscribed(c, 0);
   const members = [{ type: 0, index: 0 }];
 
   const refused = await c.request({ type: 'defineGroup', aux: 0, group: { name: 'Drums', members } });
-  assert.equal(refused.type === 'error' && refused.message, 'alleen de engineer mag groepen beheren');
+  assert.equal(refused.type === 'error' && refused.message, 'alleen de engineer mag dit');
   const wrong = await c.request({ type: 'login', pin: '0000' });
   assert.equal(wrong.type === 'error' && wrong.message, 'verkeerde pincode');
 
@@ -253,6 +256,7 @@ test('engineer-pincode: muzikant mag geen groepen beheren, engineer wel', async 
   assert.equal((await c.request({ type: 'defineGroup', aux: 0, group: { name: 'Drums', members } })).type, 'ack');
   // Groepen bedienen mag iedereen
   const m2 = await connect();
+  m2.send({ type: 'identify', device: 'test-device-2' });
   await subscribed(m2, 0);
   const groups = await m2.next('state');
   assert.equal(groups.groups.length, 1);
@@ -266,4 +270,73 @@ test('engineer-pincode: na vijf foute pogingen gaat de verbinding dicht', async 
   const closed = new Promise<number>((r) => c.ws.once('close', (code) => r(code)));
   for (let i = 0; i < 5; i++) await c.request({ type: 'login', pin: String(i) });
   assert.equal(await closed, 4003);
+});
+
+test('muzikant vast aan één aux: eerste keuze telt, engineer wisselt', async (t) => {
+  const file = join(mkdtempSync(join(tmpdir(), 'lv1-dev-')), 'devices.json');
+  const { connect } = await setup(t, undefined, '4711', file);
+
+  const m = await connect();
+  await m.next('hello');
+  const anon = await m.request({ type: 'subscribe', aux: 0 });
+  assert.equal(anon.type === 'error' && anon.message, 'meld dit apparaat eerst aan (identify)');
+
+  m.send({ type: 'identify', device: 'phone-aaaa-1', name: '  iPhone   Jan ' });
+  const d0 = await m.next('device');
+  assert.deepEqual([d0.name, d0.aux, d0.locked], ['iPhone Jan', null, false]);
+  await subscribed(m, 0);
+  const d1 = await m.next('device', (x) => x.aux === 0);
+  assert.equal(d1.locked, true);
+  const other = await m.request({ type: 'subscribe', aux: 1 });
+  assert.match(other.type === 'error' ? other.message : '', /hoort bij "BASS"/);
+
+  // Engineer ziet het apparaat en zet het om naar aux 1.
+  const e = await connect();
+  await e.next('hello');
+  await e.request({ type: 'login', pin: '4711' });
+  e.send({ type: 'identify', device: 'engineer-ipad' });
+  assert.equal((await e.request({ type: 'subscribe', aux: 1 })).type, 'ack'); // engineer zit nergens aan vast
+  e.send({ type: 'listDevices' });
+  const list = await e.next('devices', (x) => x.devices.some((d) => d.id === 'phone-aaaa-1'));
+  const phone = list.devices.find((d) => d.id === 'phone-aaaa-1')!;
+  assert.deepEqual([phone.aux, phone.online], [0, true]);
+  assert.equal(list.devices.find((d) => d.id === 'engineer-ipad')!.aux, null);
+
+  const from = m.msgs.length;
+  assert.equal((await e.request({ type: 'setDevice', device: 'phone-aaaa-1', aux: 1, name: 'Jan (gitaar)' })).type, 'ack');
+  const moved = await m.next('device', (x) => x.aux === 1, 3000, from);
+  assert.deepEqual([moved.name, moved.locked], ['Jan (gitaar)', true]);
+  // Het oude abonnement is vervallen: aux 0 bedienen mag niet meer.
+  const stale = await m.request({ type: 'setMaster', aux: 0, gain: -3 });
+  assert.equal(stale.type === 'error' && stale.message, 'niet geabonneerd op aux 0');
+  await subscribed(m, 1);
+
+  // Losmaken: dan mag hij zelf weer kiezen (en zit daarna aan de nieuwe vast).
+  await e.request({ type: 'setDevice', device: 'phone-aaaa-1', aux: null });
+  await m.next('device', (x) => x.aux === null);
+  m.send({ type: 'unsubscribe', aux: 1 });
+  await subscribed(m, 0);
+  await m.next('device', (x) => x.aux === 0);
+
+  // Muzikant mag de lijst niet zien of wijzigen.
+  const denied = await m.request({ type: 'setDevice', device: 'phone-aaaa-1', aux: null });
+  assert.equal(denied.type === 'error' && denied.message, 'alleen de engineer mag dit');
+
+  // Koppeling blijft bewaard.
+  const saved = JSON.parse(readFileSync(file, 'utf8')) as { id: string; aux: number | null; name: string }[];
+  assert.deepEqual(
+    saved.filter((d) => d.id === 'phone-aaaa-1').map((d) => [d.name, d.aux]),
+    [['Jan (gitaar)', 0]],
+  );
+});
+
+test('zonder pincode zit niemand vast', async (t) => {
+  const { connect } = await setup(t);
+  const c = await connect();
+  await c.next('hello');
+  c.send({ type: 'identify', device: 'phone-bbbb-2' });
+  await subscribed(c, 0);
+  await subscribed(c, 1);
+  const d = await c.next('device');
+  assert.deepEqual([d.aux, d.locked], [null, false]);
 });

@@ -13,11 +13,22 @@ import type { Lv1Client } from '../protocol/lv1-client.ts';
 import { AuxPool } from './aux-pool.ts';
 import { GroupMover, type GroupDef } from './groups.ts';
 import { GroupStore } from './group-store.ts';
-import { PROTOCOL_VERSION, type ClientMessage, type ConsoleInfo, type GroupState, type Role, type ServerMessage } from './api.ts';
+import { DeviceStore } from './device-store.ts';
+import {
+  PROTOCOL_VERSION,
+  type ClientMessage,
+  type ConsoleInfo,
+  type DeviceInfo,
+  type GroupState,
+  type Role,
+  type ServerMessage,
+} from './api.ts';
 
 export interface BridgeServerOptions {
   pool: AuxPool;
   store: GroupStore;
+  /** Telefoons en hun vaste aux; zonder deze optie alleen in het geheugen. */
+  devices?: DeviceStore;
   host?: string;
   port?: number;
   /** Na een eigen wijziging krijgt een client de terugmelding van dat kanaal zo lang niet. */
@@ -36,6 +47,10 @@ interface Session {
   ws: WebSocket;
   role: Role;
   badLogins: number;
+  /** Apparaat-ID na `identify`. */
+  device?: string;
+  /** Engineer die de apparatenlijst bekijkt en wijzigingen wil krijgen. */
+  watchDevices: boolean;
   subs: Set<number>;
   /** `${aux}|${param}|${kanaal}` → tijdstip van de laatste eigen wijziging. */
   recentSets: Map<string, number>;
@@ -43,6 +58,8 @@ interface Session {
 
 const MAX_AUX = 64;
 const MAX_BAD_LOGINS = 5;
+const DEVICE_ID = /^[A-Za-z0-9-]{8,64}$/;
+const MAX_NAME = 40;
 
 /** Vergelijking in constante tijd (via hashes, zodat de lengte niets verraadt). */
 function samePin(a: string, b: string): boolean {
@@ -71,11 +88,13 @@ export class BridgeServer {
   private readonly started = Date.now();
   private readonly pool: AuxPool;
   private readonly store: GroupStore;
+  private readonly devices: DeviceStore;
 
   constructor(opts: BridgeServerOptions) {
     this.opts = opts;
     this.pool = opts.pool;
     this.store = opts.store;
+    this.devices = opts.devices ?? new DeviceStore();
     this.http = http.createServer((req, res) => this.onHttp(req, res));
     this.wss = new WebSocketServer({ server: this.http, path: '/ws', maxPayload: 64 * 1024 });
     this.wss.on('connection', (ws) => this.onConnection(ws));
@@ -111,6 +130,7 @@ export class BridgeServer {
 
   async close(): Promise<void> {
     for (const m of this.movers.values()) m.dispose();
+    this.devices.flush();
     for (const ws of this.wss.clients) ws.terminate();
     await new Promise<void>((r) => this.wss.close(() => r()));
     const closed = new Promise<void>((r) => this.http.close(() => r()));
@@ -182,7 +202,14 @@ export class BridgeServer {
 
   private onConnection(ws: WebSocket) {
     const pinRequired = !!this.opts.engineerPin;
-    const session: Session = { ws, role: pinRequired ? 'musician' : 'engineer', badLogins: 0, subs: new Set(), recentSets: new Map() };
+    const session: Session = {
+      ws,
+      role: pinRequired ? 'musician' : 'engineer',
+      badLogins: 0,
+      watchDevices: false,
+      subs: new Set(),
+      recentSets: new Map(),
+    };
     this.sessions.add(session);
     this.send(session, { type: 'hello', protocol: PROTOCOL_VERSION, console: this.consoleInfo(), role: session.role, pinRequired });
     ws.on('message', (data, isBinary) => {
@@ -202,6 +229,7 @@ export class BridgeServer {
     ws.on('close', () => {
       this.sessions.delete(session);
       for (const aux of session.subs) this.pool.release(aux);
+      if (session.device) this.devicesChanged();
     });
     ws.on('error', () => {});
   }
@@ -223,10 +251,20 @@ export class BridgeServer {
         }
         s.role = 'engineer';
         this.send(s, { type: 'role', role: 'engineer' });
+        if (s.device) this.sendDevice(s);
+        return;
+      }
+      case 'identify': {
+        if (typeof m.device !== 'string' || !DEVICE_ID.test(m.device)) throw new BadRequest('device moet een ID van 8–64 tekens zijn');
+        s.device = m.device;
+        this.devices.seen(m.device, cleanName(m.name) ?? 'Apparaat');
+        this.sendDevice(s);
+        this.devicesChanged();
         return;
       }
       case 'subscribe': {
         const aux = auxIndex(m.aux);
+        this.checkAuxAllowed(s, aux);
         if (!s.subs.has(aux)) {
           s.subs.add(aux);
           this.pool.acquire(aux);
@@ -284,6 +322,35 @@ export class BridgeServer {
         this.toSubscribers(aux, { type: 'groups', aux, groups: this.groupStates(aux) });
         return;
       }
+      case 'listDevices': {
+        this.requireEngineer(s);
+        s.watchDevices = true;
+        this.send(s, { type: 'devices', devices: this.deviceInfos() });
+        return;
+      }
+      case 'setDevice': {
+        this.requireEngineer(s);
+        const id = String(m.device);
+        const patch: { name?: string; aux?: number | null } = {};
+        if (m.name !== undefined) {
+          const name = cleanName(m.name);
+          if (!name) throw new BadRequest('naam mag niet leeg zijn');
+          patch.name = name;
+        }
+        if (m.aux !== undefined) patch.aux = m.aux === null ? null : auxIndex(m.aux);
+        if (!this.devices.update(id, patch)) throw new BadRequest('onbekend apparaat');
+        this.applyDeviceChange(id);
+        return;
+      }
+      case 'forgetDevice': {
+        this.requireEngineer(s);
+        const id = String(m.device);
+        if (!this.devices.remove(id)) throw new BadRequest('onbekend apparaat');
+        // Nog verbonden? Dan meldt hij zich bij de volgende verbinding als nieuw (los) apparaat.
+        for (const x of this.sessions) if (x.device === id) this.devices.seen(id, 'Apparaat');
+        this.applyDeviceChange(id);
+        return;
+      }
       case 'setGroup': {
         const { aux } = this.ready(s, m.aux);
         const g = this.group(aux, m.id);
@@ -306,7 +373,71 @@ export class BridgeServer {
   }
 
   private requireEngineer(s: Session) {
-    if (s.role !== 'engineer') throw new BadRequest('alleen de engineer mag groepen beheren');
+    if (s.role !== 'engineer') throw new BadRequest('alleen de engineer mag dit');
+  }
+
+  // ---------------------------------------------------------------- apparaten
+
+  /** Moet deze sessie zich aan de aux van zijn apparaat houden? Alleen muzikanten, en alleen met pincode. */
+  private restricted(s: Session): boolean {
+    return !!this.opts.engineerPin && s.role !== 'engineer';
+  }
+
+  /** Muzikant: alleen de eigen aux. Een los apparaat krijgt de eerste aux die het kiest. */
+  private checkAuxAllowed(s: Session, aux: number) {
+    if (!this.restricted(s)) return;
+    if (!s.device) throw new BadRequest('meld dit apparaat eerst aan (identify)');
+    const d = this.devices.get(s.device) ?? this.devices.seen(s.device, 'Apparaat');
+    if (d.aux === null) {
+      this.devices.update(d.id, { aux });
+      this.log(`apparaat "${d.name}" vast aan aux ${aux}`);
+      this.applyDeviceChange(d.id);
+      return;
+    }
+    if (d.aux !== aux) throw new BadRequest(`deze telefoon hoort bij ${this.auxName(d.aux)}; vraag de engineer om te wisselen`);
+  }
+
+  /** Na een wijziging: verbonden sessies van dit apparaat bijwerken en de lijst doorsturen. */
+  private applyDeviceChange(id: string) {
+    const d = this.devices.get(id);
+    for (const s of this.sessions) {
+      if (s.device !== id) continue;
+      // Aan een andere aux gekoppeld: oude abonnementen van een muzikant vervallen.
+      if (d && d.aux !== null && this.restricted(s)) {
+        for (const aux of s.subs) {
+          if (aux === d.aux) continue;
+          s.subs.delete(aux);
+          this.pool.release(aux);
+        }
+      }
+      this.sendDevice(s);
+    }
+    this.devicesChanged();
+  }
+
+  private sendDevice(s: Session) {
+    const d = s.device ? this.devices.get(s.device) : undefined;
+    if (!d) return;
+    this.send(s, { type: 'device', id: d.id, name: d.name, aux: d.aux, locked: this.restricted(s) && d.aux !== null });
+  }
+
+  private deviceInfos(): DeviceInfo[] {
+    const online = new Set([...this.sessions].map((s) => s.device));
+    return this.devices.list().map((d) => ({ ...d, online: online.has(d.id) }));
+  }
+
+  private devicesChanged() {
+    let list: DeviceInfo[] | undefined;
+    for (const s of this.sessions) {
+      if (!s.watchDevices || s.role !== 'engineer') continue;
+      list ??= this.deviceInfos();
+      this.send(s, { type: 'devices', devices: list });
+    }
+  }
+
+  private auxName(aux: number): string {
+    const name = this.consoleInfo().auxes.find((a) => a.index === aux)?.name;
+    return name ? `"${name}"` : `aux ${aux + 1}`;
   }
 
   private subscribed(s: Session, raw: unknown): number {
@@ -455,6 +586,12 @@ function channel(v: unknown): ChannelRef {
   if (typeof c !== 'object' || c === null || !Number.isInteger(c.type) || !Number.isInteger(c.index) || c.type < 0 || c.index < 0)
     throw new BadRequest('kanaal moet { type, index } zijn met gehele getallen ≥ 0');
   return { type: c.type, index: c.index };
+}
+
+function cleanName(v: unknown): string | undefined {
+  if (typeof v !== 'string') return undefined;
+  const t = v.replace(/\s+/g, ' ').trim().slice(0, MAX_NAME);
+  return t || undefined;
 }
 
 function dedupe(chs: ChannelRef[]): ChannelRef[] {
