@@ -13,13 +13,18 @@ export const PROTOCOL_VERSION = 1;
 
 type Req = { req?: string | number };
 
+export type Role = 'musician' | 'engineer';
+
 export type ClientMessage = Req &
   (
+    /** Engineer worden met de pincode van de bridge (--engineer-pin). */
+    | { type: 'login'; pin: string }
     | { type: 'subscribe'; aux: number }
     | { type: 'unsubscribe'; aux: number }
     | { type: 'setSend'; aux: number; ch: ChannelRef; gain?: number; on?: boolean; pan?: number }
     | { type: 'setMaster'; aux: number; gain?: number; muted?: boolean }
     | { type: 'setEq'; aux: number; band: number; freq?: number; gain?: number }
+    /** Alleen engineer. */
     | { type: 'defineGroup'; aux: number; group: { id?: string; name: string; members: ChannelRef[] } }
     | { type: 'deleteGroup'; aux: number; id: string }
     /** Groepspositie in dB (begint op 0). Kanalen schuiven mee met (positie − positie bij begin gebaar). */
@@ -40,7 +45,9 @@ export interface GroupState extends GroupDef {
 }
 
 export type ServerMessage =
-  | { type: 'hello'; protocol: number; console: ConsoleInfo }
+  /** pinRequired false: de bridge heeft geen pincode, iedereen is engineer. */
+  | { type: 'hello'; protocol: number; console: ConsoleInfo; role: Role; pinRequired: boolean }
+  | { type: 'role'; role: Role }
   | { type: 'console'; console: ConsoleInfo }
   | { type: 'state'; aux: number; status: Lv1Status; snapshot?: MixSnapshot; groups: GroupState[] }
   | { type: 'status'; aux: number; status: Lv1Status; detail?: string }

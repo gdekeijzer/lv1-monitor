@@ -8,7 +8,9 @@
  * gezondheid op http://<host>:<listen>/health.
  */
 import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { AuxPool } from './aux-pool.ts';
 import { BridgeServer } from './server.ts';
 import { GroupStore } from './group-store.ts';
@@ -21,11 +23,15 @@ const opt = (name: string, def?: string) => {
 
 const lv1 = opt('lv1');
 if (!lv1 || argv.includes('--help')) {
-  console.log('Gebruik: node src/bridge/main.ts --lv1 <LV1-IP> [--lv1-port N] [--listen 8080] [--data ./data] [--primary-aux 0] [--rate 25]');
+  console.log('Gebruik: node src/bridge/main.ts --lv1 <LV1-IP> [--lv1-port N] [--listen 8080] [--data ./data] [--primary-aux 0] [--rate 25] [--web web/dist] [--engineer-pin <pin>]');
   process.exit(lv1 ? 0 : 1);
 }
 
-const ts = () => new Date().toISOString().replace('T', ' ').slice(0, 23);
+const ts = () => {
+  const d = new Date();
+  const p = (n: number, w = 2) => String(n).padStart(w, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}.${p(d.getMilliseconds(), 3)}`;
+};
 const log = (line: string) => console.log(`${ts()} ${line}`);
 const dataDir = opt('data', './data')!;
 
@@ -36,6 +42,9 @@ const deviceIdFor = (aux: number) => {
 };
 
 const lv1Port = opt('lv1-port');
+const engineerPin = opt('engineer-pin') ?? process.env.LV1_ENGINEER_PIN;
+const defaultWeb = fileURLToPath(new URL('../../web/dist', import.meta.url));
+const webRoot = opt('web', existsSync(defaultWeb) ? defaultWeb : undefined);
 const pool = new AuxPool({
   client: { host: lv1, port: lv1Port ? Number(lv1Port) : undefined, rateHz: Number(opt('rate', '25')) },
   primaryAux: Number(opt('primary-aux', '0')),
@@ -46,6 +55,8 @@ const server = new BridgeServer({
   pool,
   store: new GroupStore(join(dataDir, 'groups.json')),
   port: Number(opt('listen', '8080')),
+  webRoot,
+  engineerPin,
   log,
 });
 
@@ -54,8 +65,18 @@ pool.on('ready', (aux, snap) =>
   log(`[aux ${aux}] klaar: ${snap.version} · "${snap.aux?.name}" · ${snap.channels.length} kanalen · scene "${snap.sceneName}"`),
 );
 
-const port = await server.listen();
-log(`bridge luistert op :${port} (ws /ws, /health) · LV1 ${lv1}${lv1Port ? `:${lv1Port}` : ' (poort zoeken)'}`);
+let port: number;
+try {
+  port = await server.listen();
+} catch (err) {
+  if ((err as NodeJS.ErrnoException).code === 'EADDRINUSE') {
+    console.error(`Poort ${opt('listen', '8080')} is al in gebruik (draait er nog een bridge?). Stop die eerst, of kies --listen <poort>.`);
+    process.exit(1);
+  }
+  throw err;
+}
+log(`bridge luistert op :${port} (ws /ws, /health${webRoot ? ', app /' : ', geen app: draai npm run web:build'}) · LV1 ${lv1}${lv1Port ? `:${lv1Port}` : ' (poort zoeken)'}`);
+if (!engineerPin) log('let op: geen --engineer-pin (of LV1_ENGINEER_PIN); iedereen mag groepen beheren');
 pool.start();
 
 let stopping = false;

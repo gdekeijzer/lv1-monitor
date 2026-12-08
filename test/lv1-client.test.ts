@@ -162,3 +162,8 @@ test('vindt de LV1 terug op een nieuwe poort', async (t) => {
   await waitFor(client, 'ready', () => true, 5000);
   assert.equal(client.currentPort, p2);
 });
+
+test('scan buiten het poortbereik geeft gewoon niets', async () => {
+  assert.equal(await probeLv1('127.0.0.1', 70000), false);
+  assert.equal(await findLv1Port('127.0.0.1', { from: 65530, to: 65600, connectTimeoutMs: 100, replyTimeoutMs: 100 }), undefined);
+});

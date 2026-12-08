@@ -3,6 +3,9 @@
  * stuurt veranderingen van de LV1 door naar wie op die aux geabonneerd is.
  */
 import http from 'node:http';
+import { createHash, timingSafeEqual } from 'node:crypto';
+import { readFile, stat } from 'node:fs/promises';
+import { extname, join, normalize, resolve, sep } from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { WebSocketServer, WebSocket } from 'ws';
 import { TRACK_TYPE_AUX, channelKey, type ChannelRef } from '../protocol/messages.ts';
@@ -10,7 +13,7 @@ import type { Lv1Client } from '../protocol/lv1-client.ts';
 import { AuxPool } from './aux-pool.ts';
 import { GroupMover, type GroupDef } from './groups.ts';
 import { GroupStore } from './group-store.ts';
-import { PROTOCOL_VERSION, type ClientMessage, type ConsoleInfo, type GroupState, type ServerMessage } from './api.ts';
+import { PROTOCOL_VERSION, type ClientMessage, type ConsoleInfo, type GroupState, type Role, type ServerMessage } from './api.ts';
 
 export interface BridgeServerOptions {
   pool: AuxPool;
@@ -20,6 +23,10 @@ export interface BridgeServerOptions {
   /** Na een eigen wijziging krijgt een client de terugmelding van dat kanaal zo lang niet. */
   echoHoldMs?: number;
   groupIdleMs?: number;
+  /** Map met de gebouwde PWA (web/dist); zonder deze optie alleen /ws en /health. */
+  webRoot?: string;
+  /** Pincode voor engineer-acties (groepen beheren). Zonder pincode is iedereen engineer. */
+  engineerPin?: string;
   log?: (line: string) => void;
 }
 
@@ -27,12 +34,33 @@ class BadRequest extends Error {}
 
 interface Session {
   ws: WebSocket;
+  role: Role;
+  badLogins: number;
   subs: Set<number>;
   /** `${aux}|${param}|${kanaal}` → tijdstip van de laatste eigen wijziging. */
   recentSets: Map<string, number>;
 }
 
 const MAX_AUX = 64;
+const MAX_BAD_LOGINS = 5;
+
+/** Vergelijking in constante tijd (via hashes, zodat de lengte niets verraadt). */
+function samePin(a: string, b: string): boolean {
+  const h = (x: string) => createHash('sha256').update(x).digest();
+  return timingSafeEqual(h(a), h(b));
+}
+
+const MIME: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json',
+  '.webmanifest': 'application/manifest+json',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.ico': 'image/x-icon',
+  '.woff2': 'font/woff2',
+};
 
 export class BridgeServer {
   readonly http: http.Server;
@@ -51,6 +79,8 @@ export class BridgeServer {
     this.http = http.createServer((req, res) => this.onHttp(req, res));
     this.wss = new WebSocketServer({ server: this.http, path: '/ws', maxPayload: 64 * 1024 });
     this.wss.on('connection', (ws) => this.onConnection(ws));
+    // Fouten van de onderliggende HTTP-server (bijv. poort bezet) komen via listen() terug.
+    this.wss.on('error', () => {});
 
     this.pool.on('status', (aux, status, detail) => {
       this.toSubscribers(aux, { type: 'status', aux, status, detail });
@@ -69,7 +99,13 @@ export class BridgeServer {
   }
 
   async listen(): Promise<number> {
-    await new Promise<void>((r) => this.http.listen(this.opts.port ?? 8080, this.opts.host ?? '0.0.0.0', r));
+    await new Promise<void>((resolve, reject) => {
+      this.http.once('error', reject);
+      this.http.listen(this.opts.port ?? 8080, this.opts.host ?? '0.0.0.0', () => {
+        this.http.off('error', reject);
+        resolve();
+      });
+    });
     return (this.http.address() as AddressInfo).port;
   }
 
@@ -100,16 +136,55 @@ export class BridgeServer {
       );
       return;
     }
+    if ((req.method === 'GET' || req.method === 'HEAD') && this.opts.webRoot) {
+      void this.serveStatic(req, res, this.opts.webRoot);
+      return;
+    }
     res.writeHead(404, { 'content-type': 'text/plain' });
     res.end('niet gevonden\n');
+  }
+
+  /** Statische bestanden van de PWA; onbekende paden krijgen index.html (app-routes). */
+  private async serveStatic(req: http.IncomingMessage, res: http.ServerResponse, root: string) {
+    const base = resolve(root);
+    let path: string;
+    try {
+      path = decodeURIComponent(new URL(req.url ?? '/', 'http://x').pathname);
+    } catch {
+      res.writeHead(400).end();
+      return;
+    }
+    let file = normalize(join(base, path));
+    if (file !== base && !file.startsWith(base + sep)) {
+      res.writeHead(403).end();
+      return;
+    }
+    try {
+      if ((await stat(file)).isDirectory()) file = join(file, 'index.html');
+    } catch {
+      file = extname(path) ? '' : join(base, 'index.html');
+    }
+    try {
+      if (!file) throw new Error('niet gevonden');
+      const body = await readFile(file);
+      const type = MIME[extname(file)] ?? 'application/octet-stream';
+      // index.html en de service worker nooit cachen, de gehashte assets wel.
+      const cache = file.includes(`${sep}assets${sep}`) ? 'public, max-age=31536000, immutable' : 'no-cache';
+      res.writeHead(200, { 'content-type': type, 'cache-control': cache });
+      res.end(req.method === 'HEAD' ? undefined : body);
+    } catch {
+      res.writeHead(404, { 'content-type': 'text/plain' });
+      res.end('niet gevonden\n');
+    }
   }
 
   // ---------------------------------------------------------------- WebSocket
 
   private onConnection(ws: WebSocket) {
-    const session: Session = { ws, subs: new Set(), recentSets: new Map() };
+    const pinRequired = !!this.opts.engineerPin;
+    const session: Session = { ws, role: pinRequired ? 'musician' : 'engineer', badLogins: 0, subs: new Set(), recentSets: new Map() };
     this.sessions.add(session);
-    this.send(session, { type: 'hello', protocol: PROTOCOL_VERSION, console: this.consoleInfo() });
+    this.send(session, { type: 'hello', protocol: PROTOCOL_VERSION, console: this.consoleInfo(), role: session.role, pinRequired });
     ws.on('message', (data, isBinary) => {
       let msg: ClientMessage | undefined;
       try {
@@ -133,6 +208,23 @@ export class BridgeServer {
 
   private handle(s: Session, m: ClientMessage) {
     switch (m.type) {
+      case 'login': {
+        const pin = this.opts.engineerPin;
+        if (!pin) {
+          this.send(s, { type: 'role', role: 'engineer' });
+          return;
+        }
+        if (typeof m.pin !== 'string' || !samePin(m.pin, pin)) {
+          s.badLogins++;
+          this.log(`verkeerde engineer-pincode (${s.badLogins}×)`);
+          // Na vijf pogingen de verbinding dicht: raden kost dan een herverbinding per vijf.
+          if (s.badLogins >= MAX_BAD_LOGINS) setTimeout(() => s.ws.close(4003, 'te veel pogingen'), 50);
+          throw new BadRequest('verkeerde pincode');
+        }
+        s.role = 'engineer';
+        this.send(s, { type: 'role', role: 'engineer' });
+        return;
+      }
       case 'subscribe': {
         const aux = auxIndex(m.aux);
         if (!s.subs.has(aux)) {
@@ -171,6 +263,7 @@ export class BridgeServer {
         return;
       }
       case 'defineGroup': {
+        this.requireEngineer(s);
         const aux = this.subscribed(s, m.aux);
         const g = m.group;
         if (typeof g !== 'object' || g === null) throw new BadRequest('group ontbreekt');
@@ -184,6 +277,7 @@ export class BridgeServer {
         return;
       }
       case 'deleteGroup': {
+        this.requireEngineer(s);
         const aux = this.subscribed(s, m.aux);
         if (!this.store.remove(aux, String(m.id))) throw new BadRequest(`onbekende groep '${m.id}'`);
         this.movers.get(aux)?.forget(String(m.id));
@@ -193,7 +287,8 @@ export class BridgeServer {
       case 'setGroup': {
         const { aux } = this.ready(s, m.aux);
         const g = this.group(aux, m.id);
-        for (const ch of g.members) this.mark(s, aux, 'gain', channelKey(ch));
+        // Geen echo-onderdrukking voor de leden: die zitten niet onder de vinger van de
+        // afzender, en hij moet ze juist zien meebewegen.
         const position = this.mover(aux).move(g, num(m.value, 'value'));
         this.toSubscribers(aux, { type: 'group', aux, id: g.id, position });
         return;
@@ -208,6 +303,10 @@ export class BridgeServer {
       default:
         throw new BadRequest(`onbekend berichttype '${(m as { type?: unknown }).type}'`);
     }
+  }
+
+  private requireEngineer(s: Session) {
+    if (s.role !== 'engineer') throw new BadRequest('alleen de engineer mag groepen beheren');
   }
 
   private subscribed(s: Session, raw: unknown): number {

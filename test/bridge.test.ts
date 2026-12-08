@@ -56,14 +56,14 @@ class Ws {
   }
 }
 
-async function setup(t: import('node:test').TestContext, storeFile?: string) {
+async function setup(t: import('node:test').TestContext, storeFile?: string, engineerPin?: string) {
   const fake = new FakeLv1();
   const lv1Port = await fake.listen();
   const pool = new AuxPool({
     client: { host: '127.0.0.1', port: lv1Port, discover: false, reconnectMinMs: 50, pingIntervalMs: 100 },
     idleCloseMs: 100,
   });
-  const server = new BridgeServer({ pool, store: new GroupStore(storeFile), host: '127.0.0.1', port: 0, groupIdleMs: 100 });
+  const server = new BridgeServer({ pool, store: new GroupStore(storeFile), host: '127.0.0.1', port: 0, groupIdleMs: 100, engineerPin });
   const port = await server.listen();
   pool.start();
   const clients: Ws[] = [];
@@ -93,6 +93,8 @@ test('hello en console met de auxlijst', async (t) => {
   const c = await connect();
   const hello = await c.next('hello');
   assert.equal(hello.protocol, 1);
+  assert.equal(hello.role, 'engineer'); // zonder pincode is iedereen engineer
+  assert.equal(hello.pinRequired, false);
   const cons = await c.next('console', (m) => m.console.status === 'ready');
   assert.equal(cons.console.version, 'v.17.6.26.456');
   assert.equal(cons.console.auxes.length, 16);
@@ -132,7 +134,7 @@ test('send zetten: naar de LV1, naar andere clients, niet terug naar de afzender
   assert.equal(on.channel.on, false);
 });
 
-test('master en mute', async (t) => {
+test('master, mute en EQ', async (t) => {
   const { connect, fake } = await setup(t);
   const a = await connect();
   const b = await connect();
@@ -141,6 +143,10 @@ test('master en mute', async (t) => {
   await a.request({ type: 'setMaster', aux: 0, gain: -3, muted: true });
   await b.next('master', (m) => m.gain === -3 && m.muted === true);
   assert.deepEqual(fake.sent('/Set/Track/Out/Mute').at(-1)!.args, [25, 0, true]);
+  await a.request({ type: 'setEq', aux: 0, band: 2, gain: 3, freq: 400 });
+  await b.next('eq', (m) => m.band === 2 && m.values.gain === 3 && m.values.freq === 400);
+  const bad = await a.request({ type: 'setEq', aux: 0, band: 5, gain: 3 });
+  assert.equal(bad.type, 'error');
 });
 
 test('virtuele groep: alle leden schuiven evenveel dB, met plafond', async (t) => {
@@ -161,6 +167,8 @@ test('virtuele groep: alle leden schuiven evenveel dB, met plafond', async (t) =
   await a.request({ type: 'setGroup', aux: 0, id: 'drums', value: -5 });
   await b.next('group', (m) => m.position === -5);
   await b.next('send', (m) => m.channel.index === 2 && m.channel.gain === -4.9);
+  // Ook de afzender ziet de leden meebewegen (alleen de groepsfader zelf zit onder zijn vinger).
+  await a.next('send', (m) => m.channel.type === 0 && m.channel.index === 0 && m.channel.gain === -5.2);
   await sleep(80);
   const last = (i: number) => fake.sent('/Set/Aux/Send/Gain').filter((m) => m.args[1] === i).at(-1)!.args[3] as number;
   assert.ok(Math.abs(last(0) - -5.2) < 1e-9 && Math.abs(last(1) - -5.2) < 1e-9 && Math.abs(last(2) - -4.9) < 1e-9);
@@ -225,4 +233,37 @@ test('groepen blijven bewaard in het bestand', async (t) => {
   assert.equal(saved['0'][0].name, 'Vocals');
   assert.deepEqual(saved['0'][0].members, [{ type: 0, index: 20 }]); // dubbele eruit
   assert.equal(new GroupStore(file).list(0)[0]!.name, 'Vocals');
+});
+
+test('engineer-pincode: muzikant mag geen groepen beheren, engineer wel', async (t) => {
+  const { connect } = await setup(t, undefined, '4711');
+  const c = await connect();
+  const hello = await c.next('hello');
+  assert.deepEqual([hello.role, hello.pinRequired], ['musician', true]);
+  await subscribed(c, 0);
+  const members = [{ type: 0, index: 0 }];
+
+  const refused = await c.request({ type: 'defineGroup', aux: 0, group: { name: 'Drums', members } });
+  assert.equal(refused.type === 'error' && refused.message, 'alleen de engineer mag groepen beheren');
+  const wrong = await c.request({ type: 'login', pin: '0000' });
+  assert.equal(wrong.type === 'error' && wrong.message, 'verkeerde pincode');
+
+  assert.equal((await c.request({ type: 'login', pin: '4711' })).type, 'ack');
+  await c.next('role', (m) => m.role === 'engineer');
+  assert.equal((await c.request({ type: 'defineGroup', aux: 0, group: { name: 'Drums', members } })).type, 'ack');
+  // Groepen bedienen mag iedereen
+  const m2 = await connect();
+  await subscribed(m2, 0);
+  const groups = await m2.next('state');
+  assert.equal(groups.groups.length, 1);
+  assert.equal((await m2.request({ type: 'setGroup', aux: 0, id: groups.groups[0]!.id, value: -2 })).type, 'ack');
+});
+
+test('engineer-pincode: na vijf foute pogingen gaat de verbinding dicht', async (t) => {
+  const { connect } = await setup(t, undefined, '4711');
+  const c = await connect();
+  await c.next('hello');
+  const closed = new Promise<number>((r) => c.ws.once('close', (code) => r(code)));
+  for (let i = 0; i < 5; i++) await c.request({ type: 'login', pin: String(i) });
+  assert.equal(await closed, 4003);
 });

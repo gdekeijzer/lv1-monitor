@@ -46,7 +46,8 @@ Identiteit van een aux:
 - type + index (voor master en EQ) = 25, <aux-index>; FX-returns hebben type 2
 - /Aux/Info ,isidii = aux-ID, naam, trackID (48 + index), master-dB, type, index
 
-Kanalen zijn (type, index): type 0 = ingang (32), 1 = ? (8), 2 = FX-return (8). De eerste
+Kanalen zijn (type, index): type 0 = ingang (32), 1 = LV1-groepsbus ("Group 1–8", 8),
+2 = FX-return (8). Bevestigd op de console op 2026-12-08. De eerste
 int van /Set/Aux/Send/* en /Notify/Aux/Send/* is dat type (in de captures steeds 0).
 
 Zetten (client → LV1):
@@ -94,6 +95,9 @@ src/protocol/          osc.ts (OSC 1.0), framing.ts, messages.ts (bouwers + pars
 src/bridge/            groups.ts (GroupMover, dB-groepen), aux-pool.ts (verbinding per aux),
                        api.ts (WebSocket-berichten), server.ts (HTTP /health + ws /ws),
                        group-store.ts (groepen in data/groups.json), main.ts (daemon)
+web/                   PWA (Preact + Vite): store.ts (ws-verbinding en stand), fader.tsx
+                       (fadercurve: 0,75 = 0 dB), app.tsx (muzikant + engineer op #/engineer).
+                       Types gedeeld met de bridge via src/bridge/api.ts. Build → web/dist.
 src/cli.ts             test-CLI: `node src/cli.ts scan <ip>` / `node src/cli.ts connect <ip>`
 tools/pcap.ts          pcap-lezer met TCP-reassemblage (geen tshark nodig)
 tools/pcapdump.ts      `npm run dump -- research/01-handshake.pcap [--filter X] [--all]`
@@ -105,7 +109,16 @@ research/lv1osc.py     decoder: tshark -q -z follow,tcp,raw,<stream> | python3 l
 research/lv1set.py     zet één send: python3 lv1set.py <LV1-IP> <poort> <aux-ID> <kanaal> <dB>
 research/*.pcap        captures per scenario (nummers uit het testplan)
 
-## Fase 1 (nu)
+## Fase 2 (nu): PWA
+- Gekozen: Preact + Vite (2026-12-08). Bridge serveert web/dist.
+- Werkt tegen de nep-LV1: mix kiezen, groepen maken (engineer), groep/kanaal/master/mute,
+  pan (tik op kanaalnaam), aux-EQ (4 banden, gain + freq).
+- Rollen: engineer-pincode via --engineer-pin / LV1_ENGINEER_PIN; alleen defineGroup en
+  deleteGroup vragen engineer. Geen pincode = iedereen engineer.
+- Nog open: shows/profielen, HTTPS (service worker werkt op iOS alleen via HTTPS of localhost),
+  per-muzikant beperken tot de eigen aux.
+
+## Fase 1 (bridge, gebouwd)
 Bridge-daemon in Node.js:
 - verbinden, handshake, ping/pong, herverbinden bij poortwissel of wegvallen
 - beginstand ophalen en bijhouden via /Notify-berichten

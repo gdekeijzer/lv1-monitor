@@ -144,6 +144,10 @@ export class FakeLv1 {
             this.notifyAux(aux, '/Notify/Aux/Send/Pan', 'iiidT', [t, i, aux, pan, true]);
             break;
           }
+          case '/Set/EQ/Band/Freq':
+          case '/Set/EQ/Band/Gain':
+            this.notifyAll(m.address.replace('/Set/', '/Notify/'), 'iiidT', [...m.args, true]);
+            break;
           case '/Set/Track/Out/Gain':
             this.notifyAll('/Notify/Track/Out/Gain', 'iidT', [...m.args, true]);
             break;

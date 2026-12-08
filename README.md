@@ -13,13 +13,28 @@ npm test            # unit-tests op de captures in research/ + nep-LV1
 npm run typecheck
 ```
 
+### App (PWA)
+
+```bash
+npm run web:build          # bouwt web/dist; de bridge serveert die op http://<bridge>:8080/
+npm run web:dev            # Vite-devserver met hot reload; zet de bridge apart aan op :8080
+```
+
+Muzikant: kies je mix, dan een groep, dan het volume (zoals een DP48/Aviom). "Kanalen" geeft
+losse faders (tik op een kanaalnaam voor de pan), "Master" het aux-niveau en mute, "EQ" de vier
+banden van de aux-EQ (gain en frequentie). Engineer (`#/engineer`): groepen per mix maken en
+bewerken; vraagt een pincode als de bridge er een heeft. Toevoegen aan het beginscherm maakt er een app van (manifest + service worker).
+Faders en schuiven slepen relatief (geen sprong bij aanraken); dubbeltik zet terug (0 dB, C).
+
 ### Daemon
 
 ```bash
 node src/bridge/main.ts --lv1 192.168.8.214            # poort zoekt hij zelf
 ```
 
-Opties: `--lv1-port N`, `--listen 8080`, `--data ./data` (groepen), `--primary-aux 0`, `--rate 25`.
+Opties: `--lv1-port N`, `--listen 8080`, `--data ./data` (groepen), `--primary-aux 0`, `--rate 25`,
+`--web <map>` (standaard web/dist als die bestaat), `--engineer-pin 1234` (of `LV1_ENGINEER_PIN`).
+Zonder pincode is iedereen op het netwerk engineer; de bridge waarschuwt daarvoor bij het starten.
 `GET /health` geeft status per aux en het aantal herverbindingen (200 = primaire aux klaar).
 
 WebSocket op `ws://<bridge>:8080/ws`, JSON. Volledige berichtdefinities in
@@ -33,10 +48,14 @@ WebSocket op `ws://<bridge>:8080/ws`, JSON. Volledige berichtdefinities in
 | `{"type":"setEq","aux":0,"band":2,"gain":3}` | ook `freq` |
 | `{"type":"defineGroup","aux":0,"group":{"name":"Drums","members":[…]}}` | `deleteGroup` met `id` |
 | `{"type":"setGroup","aux":0,"id":"…","value":-4}` | groepspositie in dB, `endGroup` bij loslaten |
+| `{"type":"login","pin":"1234"}` | engineer worden; antwoord `role`. Na 5 foute pogingen sluit de bridge de verbinding |
 
-De bridge stuurt `hello`, `console`, `state`, `status`, `send`, `channels`, `master`, `eq`,
+Groepen maken en verwijderen mag alleen een engineer; de rest (eigen mix bedienen) iedereen.
+
+De bridge stuurt `hello` (met `role` en `pinRequired`), `role`, `console`, `state`, `status`, `send`, `channels`, `master`, `eq`,
 `groups`, `group`, en `ack`/`error` als het verzoek een `req` had. Je eigen wijzigingen krijg
-je 500 ms niet als terugmelding, zodat een fader onder je vinger niet terugspringt.
+je 500 ms niet als terugmelding, zodat een fader onder je vinger niet terugspringt. Kanalen die
+een groepsbeweging meeneemt krijg je wél terug.
 
 ### Testen tegen de echte LV1
 

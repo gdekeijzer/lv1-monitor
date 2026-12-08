@@ -15,6 +15,7 @@ export interface ProbeOptions {
 /** True als er op host:port een LV1 zit. */
 export function probeLv1(host: string, port: number, opts: ProbeOptions = {}): Promise<boolean> {
   const { connectTimeoutMs = 400, replyTimeoutMs = 1000 } = opts;
+  if (!Number.isInteger(port) || port < 1 || port > 65535) return Promise.resolve(false);
   return new Promise((resolve) => {
     const sock = net.connect({ host, port });
     const dec = new FrameDecoder();
@@ -59,7 +60,9 @@ export interface ScanOptions extends ProbeOptions {
 
 /** Zoekt de LV1-poort op host. Geeft undefined als er niets gevonden is. */
 export async function findLv1Port(host: string, opts: ScanOptions = {}): Promise<number | undefined> {
-  const { from = 49152, to = 65535, concurrency = 256, preferred = [], signal } = opts;
+  const { concurrency = 256, preferred = [], signal } = opts;
+  const from = Math.max(1, opts.from ?? 49152);
+  const to = Math.min(65535, opts.to ?? 65535);
   for (const p of preferred) if (await probeLv1(host, p, opts)) return p;
 
   let next = from;

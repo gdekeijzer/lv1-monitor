@@ -5,19 +5,27 @@
   "description": "Bridge tussen Waves eMotion LV1 en de monitor-app",
   "license": "MIT",
   "type": "module",
-  "engines": { "node": ">=22.18" },
+  "engines": {
+    "node": ">=22.18"
+  },
   "scripts": {
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p web",
     "test": "node --test 'test/**/*.test.ts'",
     "cli": "node src/cli.ts",
-    "dump": "node tools/pcapdump.ts"
+    "dump": "node tools/pcapdump.ts",
+    "web:dev": "vite",
+    "web:build": "vite build",
+    "bridge": "node src/bridge/main.ts"
   },
   "dependencies": {
+    "preact": "^10.29.8",
     "ws": "^8.18.0"
   },
   "devDependencies": {
+    "@preact/preset-vite": "^2.10.6",
     "@types/node": "^24.0.0",
     "@types/ws": "^8.5.12",
-    "typescript": "^5.9.0"
+    "typescript": "^5.9.0",
+    "vite": "^7.3.8"
   }
 }
