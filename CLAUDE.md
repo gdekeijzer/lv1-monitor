@@ -33,19 +33,24 @@ Verbinden (client → LV1, in deze volgorde):
   /device_name ,ss <naam>, <UUID>
   /Set/AuxId ,i <aux-ID>
   /Get/Sends ,iii <aux-ID>, 25, <aux-index>
-Keepalive: beide kanten sturen /ping ,hi <int64>, 0; antwoord met /pong en dezelfde waarden.
+Keepalive: beide kanten sturen elke ~200 ms /ping ,hi <tijdstempel>, <teller>; antwoord met
+/pong en dezelfde waarden.
 
 Identiteit van een aux:
-- aux-ID (voor sends) = 8 + aux-index (aanname, klopt voor index 0 en 1)
+- aux-ID (voor sends) = positie in de /Aux/Tracks-lijst (8 FX-returns, dan de auxen),
+  dus 8 + aux-index (aanname, klopt voor index 0 en 1; /Aux/Info bevestigt)
 - type + index (voor master en EQ) = 25, <aux-index>; FX-returns hebben type 2
 - /Aux/Info ,isidii = aux-ID, naam, trackID (48 + index), master-dB, type, index
+
+Kanalen zijn (type, index): type 0 = ingang (32), 1 = ? (8), 2 = FX-return (8). De eerste
+int van /Set/Aux/Send/* en /Notify/Aux/Send/* is dat type (in de captures steeds 0).
 
 Zetten (client → LV1):
   /Set/Aux/Send/Gain ,iiid   0, kanaal, aux-ID, dB       (−144 = −∞, max +10)
   /Set/Aux/Send/On   ,iiiT   0, kanaal, aux-ID, bool
   /Set/Aux/Send/Pan  ,iiid   0, kanaal, aux-ID, −45 (L) … +45 (R)
   /Set/Track/Out/Gain ,iid   25, aux-index, dB           (aux-master)
-  /Set/Track/Out/Mute ,iiT   25, aux-index, bool         (True = gemute, aanname)
+  /Set/Track/Out/Mute ,iiT   25, aux-index, bool         (True = gemute, bevestigd in 18)
   /Set/EQ/Band/Freq  ,iiid   25, aux-index, band 1–4, Hz
   /Set/EQ/Band/Gain  ,iiid   25, aux-index, band 1–4, dB
   /Device/LinkSettings ,b    hele blob met MyMon-link-indeling (zie onder)
@@ -53,9 +58,14 @@ Q en EQ aan/uit zijn in MyMon niet te zetten; alleen uit te lezen.
 
 Terugmeldingen (LV1 → client):
   /Notify/Aux/Send/Gain ,iiidT  0, kanaal, aux-ID, dB, vlag   (afgerond op 0,1 dB)
-  /Notify/Sends ,iiii(iid)*     aux-ID, trackID, 0, dan per kanaal (type, index, dB)
-  /Notify/Sends/On, /Pan, /Width, /Pos   zelfde opbouw
-  /Aux/Channels   per kanaal: naam, type, index, send-dB, aan, pan, vlaggen
+  /Notify/Sends ,ii(iid)*     aux-ID, tweede getal (meestal 48 + aux-index, soms 50), dan per
+                              bron (type, index, dB). Na de 48 kanalen soms extra bronnen van
+                              type 8/25 (betekenis onbekend). /Get/Sends levert er vaak twee.
+  /Notify/Sends/On, /Width, /Pos, /ChainPos   zelfde opbouw; /Sends/Pan per bron (type, index, bool, pan)
+  /Aux/Channels   per kanaal 11 velden: naam, type, index, send-dB, bool (niet "aan"), pan,
+                  5 ints; daarna aux-ID en 100
+  /Notify/Track/Out/Mute ,iiiT  25, index, mute als int (1 = gemute), vlag
+  Doubles zijn vaak net niet rond (0.30000000000000004); de parser rondt af op 0,0001.
   /Aux/Tracks     aantal, dan per track (index, type, naam)
   /Notify/Track/Out/Gain, /Mute, /Notify/EQ/Band/*  type, index, …, vlag
   /CP/UpdateHiddenChannels ,ib  blob: aantal (128) + vlag per kanaal (betekenis aanname)
@@ -72,6 +82,16 @@ lengte van de sectie in tekens en moet bij schrijven opnieuw berekend worden.
   (App Store-versie) is compleet.
 - MyMon op de Mac stuurt honderden berichten per beweging; op de iPad maar een paar.
 - Testnetwerk: LV1 192.168.8.214, GL.iNet-router 192.168.8.1.
+
+## Code
+src/protocol/          osc.ts (OSC 1.0), framing.ts, messages.ts (bouwers + parsers),
+                       mix-state.ts (stand van één aux), throttle.ts, discover.ts (poortscan),
+                       lv1-client.ts (verbinding, handshake, ping, herverbinden, afremmen)
+src/cli.ts             test-CLI: `node src/cli.ts scan <ip>` / `node src/cli.ts connect <ip>`
+tools/pcap.ts          pcap-lezer met TCP-reassemblage (geen tshark nodig)
+tools/pcapdump.ts      `npm run dump -- research/01-handshake.pcap [--filter X] [--all]`
+test/                  node --test; tests draaien op de captures en een nep-LV1 (fake-lv1.ts)
+Node ≥ 22.18 draait TypeScript direct (type stripping): alleen wisbare syntax, imports met .ts.
 
 ## Research
 research/lv1osc.py     decoder: tshark -q -z follow,tcp,raw,<stream> | python3 lv1osc.py

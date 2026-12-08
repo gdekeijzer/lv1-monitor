@@ -1,0 +1,23 @@
+{
+  "name": "lv1-monitor-bridge",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Bridge tussen Waves eMotion LV1 en de monitor-app",
+  "license": "MIT",
+  "type": "module",
+  "engines": { "node": ">=22.18" },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "node --test 'test/**/*.test.ts'",
+    "cli": "node src/cli.ts",
+    "dump": "node tools/pcapdump.ts"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/ws": "^8.5.12",
+    "typescript": "^5.9.0"
+  }
+}
