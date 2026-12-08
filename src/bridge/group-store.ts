@@ -51,6 +51,23 @@ export class GroupStore {
     return true;
   }
 
+  /** Alle groepen per aux (kopie), voor een show. */
+  snapshot(): Record<number, GroupDef[]> {
+    const out: Record<number, GroupDef[]> = {};
+    for (const [aux, list] of this.groups) if (list.length) out[aux] = structuredClone(list);
+    return out;
+  }
+
+  /** Alles vervangen (show laden). Geeft de auxen terug waarvan de groepen veranderden. */
+  replaceAll(data: Record<number, GroupDef[]>): number[] {
+    const before = this.snapshot();
+    const auxes = new Set([...Object.keys(before), ...Object.keys(data)].map(Number));
+    this.groups.clear();
+    for (const [aux, list] of Object.entries(data)) if (list.length) this.groups.set(Number(aux), structuredClone(list));
+    this.save();
+    return [...auxes].filter((a) => JSON.stringify(before[a] ?? []) !== JSON.stringify(this.list(a)));
+  }
+
   private save(): void {
     if (!this.file) return;
     mkdirSync(dirname(this.file), { recursive: true });

@@ -95,7 +95,8 @@ src/protocol/          osc.ts (OSC 1.0), framing.ts, messages.ts (bouwers + pars
 src/bridge/            groups.ts (GroupMover, dB-groepen), aux-pool.ts (verbinding per aux),
                        api.ts (WebSocket-berichten), server.ts (HTTP /health + ws /ws),
                        group-store.ts (groepen in data/groups.json), device-store.ts
-                       (telefoons en hun aux in data/devices.json), main.ts (daemon)
+                       (telefoons en hun aux in data/devices.json), show-store.ts
+                       (shows in data/shows.json), main.ts (daemon)
 web/                   PWA (Preact + Vite): store.ts (ws-verbinding en stand), fader.tsx
                        (fadercurve: 0,75 = 0 dB), app.tsx (muzikant + engineer op #/engineer).
                        Types gedeeld met de bridge via src/bridge/api.ts. Build → web/dist.
@@ -119,7 +120,11 @@ research/*.pcap        captures per scenario (nummers uit het testplan)
 - Telefoon vast aan één aux (besloten 2026-12-08): de app heeft een eigen apparaat-ID
   (localStorage), meldt zich met identify; de eerste gekozen aux wordt de zijne. Alleen de
   engineer wisselt of maakt los. Tegen vergissingen, niet tegen opzet. data/devices.json.
-- Nog open: shows/profielen, HTTPS (service worker werkt op iOS alleen via HTTPS of localhost).
+- Shows (besloten 2026-12-08): een show bewaart alleen groepen (alle auxen) en
+  telefoonkoppelingen; laden raakt de console niet (de mix komt uit de LV1-scene). Telefoons
+  die niet in de show staan worden los. data/shows.json, met actieve show en "gewijzigd".
+- Nog open: HTTPS (service worker werkt op iOS alleen via HTTPS of localhost), profielen
+  (instellingen van een muzikant die meegaan naar een andere aux).
 
 ## Fase 1 (bridge, gebouwd)
 Bridge-daemon in Node.js:
@@ -128,3 +133,5 @@ Bridge-daemon in Node.js:
 - WebSocket-API: aux kiezen, send/on/pan zetten, virtuele groep zetten
 - afremmen naar 20–30 berichten/s per parameter, eindwaarde altijd versturen
 Gate: de bridge houdt een soundcheck van een uur stabiel vast zonder handmatig herstarten.
+Uurtest 2026-12-08 tegen de echte LV1 (v17.6.26.456): 61/61 controles ok, 0 herverbindingen,
+nette afsluiting. Alleen lezen, zonder bediening; met muzikanten die schuiven nog te herhalen.

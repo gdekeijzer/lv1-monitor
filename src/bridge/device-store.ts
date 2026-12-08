@@ -71,6 +71,30 @@ export class DeviceStore {
     return ok;
   }
 
+  /** Koppelingen apparaat → aux (alleen gekoppelde apparaten), voor een show. */
+  bindings(): Record<string, number> {
+    const out: Record<string, number> = {};
+    for (const d of this.devices.values()) if (d.aux !== null) out[d.id] = d.aux;
+    return out;
+  }
+
+  /**
+   * Koppelingen uit een show zetten: apparaten in de show krijgen hun aux, alle andere worden
+   * los (die kiezen dan zelf opnieuw). Geeft de gewijzigde apparaat-ID's terug.
+   */
+  applyBindings(bindings: Record<string, number>): string[] {
+    const changed: string[] = [];
+    for (const d of this.devices.values()) {
+      const aux = bindings[d.id] ?? null;
+      if (d.aux !== aux) {
+        d.aux = aux;
+        changed.push(d.id);
+      }
+    }
+    if (changed.length) this.save();
+    return changed;
+  }
+
   /** Wachtende schrijfactie nu uitvoeren (bij afsluiten). */
   flush(): void {
     if (this.saveTimer) this.save();

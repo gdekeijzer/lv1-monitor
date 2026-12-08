@@ -8,6 +8,7 @@ import { AuxPool } from '../src/bridge/aux-pool.ts';
 import { BridgeServer } from '../src/bridge/server.ts';
 import { GroupStore } from '../src/bridge/group-store.ts';
 import { DeviceStore } from '../src/bridge/device-store.ts';
+import { ShowStore } from '../src/bridge/show-store.ts';
 import type { ServerMessage } from '../src/bridge/api.ts';
 import { FakeLv1, sleep } from './fake-lv1.ts';
 
@@ -57,7 +58,7 @@ class Ws {
   }
 }
 
-async function setup(t: import('node:test').TestContext, storeFile?: string, engineerPin?: string, deviceFile?: string) {
+async function setup(t: import('node:test').TestContext, storeFile?: string, engineerPin?: string, deviceFile?: string, showFile?: string) {
   const fake = new FakeLv1();
   const lv1Port = await fake.listen();
   const pool = new AuxPool({
@@ -65,7 +66,7 @@ async function setup(t: import('node:test').TestContext, storeFile?: string, eng
     idleCloseMs: 100,
   });
   const devices = new DeviceStore(deviceFile);
-  const server = new BridgeServer({ pool, store: new GroupStore(storeFile), devices, host: '127.0.0.1', port: 0, groupIdleMs: 100, engineerPin });
+  const server = new BridgeServer({ pool, store: new GroupStore(storeFile), devices, shows: new ShowStore(showFile), host: '127.0.0.1', port: 0, groupIdleMs: 100, engineerPin });
   const port = await server.listen();
   pool.start();
   const clients: Ws[] = [];
@@ -339,4 +340,63 @@ test('zonder pincode zit niemand vast', async (t) => {
   await subscribed(c, 1);
   const d = await c.next('device');
   assert.deepEqual([d.aux, d.locked], [null, false]);
+});
+
+test('shows: groepen en koppelingen bewaren en terugzetten', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'lv1-show-'));
+  const { connect } = await setup(t, join(dir, 'groups.json'), '4711', join(dir, 'devices.json'), join(dir, 'shows.json'));
+  const kick = { type: 0, index: 0 };
+  const snare = { type: 0, index: 1 };
+
+  // Muzikant op aux 0
+  const m = await connect();
+  await m.next('hello');
+  m.send({ type: 'identify', device: 'phone-show-1' });
+  await subscribed(m, 0);
+  await m.next('device', (x) => x.aux === 0);
+
+  const e = await connect();
+  await e.next('hello');
+  await e.request({ type: 'login', pin: '4711' });
+  await subscribed(e, 0);
+  assert.equal((await m.request({ type: 'listShows' })).type, 'error'); // alleen engineer
+  e.send({ type: 'listShows' });
+  assert.deepEqual(await e.next('shows'), { type: 'shows', shows: [], active: null, dirty: false });
+
+  await e.request({ type: 'defineGroup', aux: 0, group: { name: 'Drums', members: [kick, snare] } });
+  const unnamed = await e.request({ type: 'saveShow' });
+  assert.equal(unnamed.type === 'error' && unnamed.message, 'een nieuwe show heeft een naam nodig');
+  assert.equal((await e.request({ type: 'saveShow', name: 'Zaterdag' })).type, 'ack');
+  const saved = await e.next('shows', (x) => x.shows.length === 1);
+  const zat = saved.shows[0]!;
+  assert.deepEqual([zat.name, zat.groups, zat.devices, saved.active, saved.dirty], ['Zaterdag', 1, 1, zat.id, false]);
+
+  // Wijzigen → dirty; tweede show met andere groepen en de telefoon op aux 1.
+  await e.request({ type: 'defineGroup', aux: 0, group: { name: 'Snare', members: [snare] } });
+  await e.next('shows', (x) => x.dirty);
+  await e.request({ type: 'setDevice', device: 'phone-show-1', aux: 1 });
+  await m.next('device', (x) => x.aux === 1);
+  await e.request({ type: 'saveShow', name: 'Zondag' });
+  const two = await e.next('shows', (x) => x.shows.length === 2);
+  assert.equal(two.dirty, false);
+
+  // Zaterdag laden: groepen terug naar alleen Drums, telefoon terug naar aux 0.
+  const from = m.msgs.length;
+  const eFrom = e.msgs.length;
+  assert.equal((await e.request({ type: 'loadShow', id: zat.id })).type, 'ack');
+  const groups = await e.next('groups', (x) => x.aux === 0 && x.groups.length === 1, 3000, eFrom);
+  assert.equal(groups.groups[0]!.name, 'Drums');
+  const back = await m.next('device', (x) => x.aux === 0, 3000, from);
+  assert.equal(back.locked, true);
+  const loaded = await e.next('shows', (x) => x.active === zat.id && !x.dirty, 3000, eFrom);
+  assert.equal(loaded.shows.length, 2);
+
+  // Overschrijven met id houdt de naam; verwijderen van de actieve show maakt active leeg.
+  await e.request({ type: 'saveShow', id: zat.id });
+  const delFrom = e.msgs.length;
+  await e.request({ type: 'deleteShow', id: zat.id });
+  const after = await e.next('shows', (x) => x.shows.length === 1, 3000, delFrom);
+  assert.deepEqual([after.active, after.shows[0]!.name], [null, 'Zondag']);
+  const file = JSON.parse(readFileSync(join(dir, 'shows.json'), 'utf8')) as { shows: { name: string }[] };
+  assert.deepEqual(file.shows.map((x) => x.name), ['Zondag']);
 });

@@ -3,12 +3,12 @@
  * daarna opnieuw op de gekozen aux. Eigen wijzigingen worden direct lokaal toegepast
  * (de bridge stuurt ze ons niet terug), faderbewegingen worden samengevoegd tot ~30/s.
  */
-import type { ConsoleInfo, DeviceInfo, GroupState, Role, ServerMessage } from '../../src/bridge/api.ts';
+import type { ConsoleInfo, DeviceInfo, GroupState, Role, ServerMessage, ShowInfo } from '../../src/bridge/api.ts';
 import type { ChannelRef } from '../../src/protocol/messages.ts';
 import type { Lv1Status } from '../../src/protocol/lv1-client.ts';
 import type { ChannelState, EqBandState } from '../../src/protocol/mix-state.ts';
 
-export type { ChannelState, GroupState, ConsoleInfo, ChannelRef, DeviceInfo };
+export type { ChannelState, GroupState, ConsoleInfo, ChannelRef, DeviceInfo, ShowInfo };
 
 export const chKey = (c: ChannelRef) => `${c.type}:${c.index}`;
 
@@ -28,6 +28,8 @@ export interface AppState {
   device?: { id: string; name: string; aux: number | null; locked: boolean };
   /** Apparatenlijst (alleen engineer, na watchDevices). */
   devices?: DeviceInfo[];
+  /** Shows (alleen engineer, na watchEngineer). */
+  shows?: { list: ShowInfo[]; active: string | null; dirty: boolean };
   error?: string;
 }
 
@@ -194,12 +196,12 @@ export class Bridge {
         if (pinRequired && pin) this.raw({ type: 'login', pin, req: 'autologin' });
         // Daarna aanmelden; de bridge verwerkt in volgorde, dus de rol is dan al bekend.
         this.raw({ type: 'identify', device: deviceId(), name: deviceName(), req: 'identify' });
-        if (this.watching && this.state.role === 'engineer') this.raw({ type: 'listDevices' });
+        if (this.watching && this.state.role === 'engineer') this.requestEngineerLists();
         return;
       }
       case 'role':
         this.set({ role: m.role });
-        if (m.role === 'engineer' && this.watching) this.raw({ type: 'listDevices' });
+        if (m.role === 'engineer' && this.watching) this.requestEngineerLists();
         return;
       case 'device': {
         const device = { id: m.id, name: m.name, aux: m.aux, locked: m.locked };
@@ -212,6 +214,9 @@ export class Bridge {
       }
       case 'devices':
         this.set({ devices: m.devices });
+        return;
+      case 'shows':
+        this.set({ shows: { list: m.shows, active: m.active, dirty: m.dirty } });
         return;
       case 'console':
         this.set({ console: m.console });
@@ -305,10 +310,28 @@ export class Bridge {
 
   // ---------------------------------------------------------------- apparaten (engineer)
 
-  /** Apparatenlijst bijhouden zolang het engineerscherm open is. */
-  watchDevices(on: boolean) {
+  /** Apparaten en shows bijhouden zolang het engineerscherm open is. */
+  watchEngineer(on: boolean) {
     this.watching = on;
-    if (on) this.raw({ type: 'listDevices' });
+    if (on) this.requestEngineerLists();
+  }
+
+  private requestEngineerLists() {
+    this.raw({ type: 'listDevices' });
+    this.raw({ type: 'listShows' });
+  }
+
+  /** Nieuwe show (met naam) of de show met dit id overschrijven. */
+  saveShow(opts: { id?: string; name?: string }) {
+    this.raw({ type: 'saveShow', ...opts });
+  }
+
+  loadShow(id: string) {
+    this.raw({ type: 'loadShow', id });
+  }
+
+  deleteShow(id: string) {
+    this.raw({ type: 'deleteShow', id });
   }
 
   setDevice(device: string, patch: { name?: string; aux?: number | null }) {

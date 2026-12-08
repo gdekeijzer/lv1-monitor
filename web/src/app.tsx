@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
-import { Bridge, chKey, type AppState, type ChannelState, type DeviceInfo, type GroupState } from './store.ts';
+import { Bridge, chKey, type AppState, type ChannelState, type DeviceInfo, type GroupState, type ShowInfo } from './store.ts';
 import { Fader, Meter, Slider, fmtDb, fmtHz, fmtPan } from './fader.tsx';
 
 const bridge = new Bridge();
@@ -363,6 +363,7 @@ function Engineer({ s }: { s: AppState }) {
 
   return (
     <main class="engineer">
+      <Shows s={s} />
       <h2>Groepen voor deze mix</h2>
       <ul class="group-list">
         {s.groups.map((g) => (
@@ -388,17 +389,73 @@ function Engineer({ s }: { s: AppState }) {
 
 function ago(t: number): string {
   const min = Math.round((Date.now() - t) / 60000);
-  if (min < 1) return 'net';
+  if (min < 1) return 'zojuist';
   if (min < 60) return `${min} min geleden`;
   const h = Math.round(min / 60);
   return h < 48 ? `${h} uur geleden` : `${Math.round(h / 24)} dagen geleden`;
 }
 
-function Devices({ s }: { s: AppState }) {
+function Shows({ s }: { s: AppState }) {
   useEffect(() => {
-    bridge.watchDevices(true);
-    return () => bridge.watchDevices(false);
+    bridge.watchEngineer(true);
+    return () => bridge.watchEngineer(false);
   }, []);
+  const shows = s.shows;
+  const active = shows?.list.find((x) => x.id === shows.active);
+  const saveAs = () => {
+    const name = prompt('Naam van de show', active ? `${active.name} (kopie)` : '')?.trim();
+    if (name) bridge.saveShow({ name });
+  };
+  const load = (x: ShowInfo) => {
+    const lost = shows?.dirty ? '\nWijzigingen die je nog niet bewaarde gaan verloren.' : '';
+    if (confirm(`Show "${x.name}" laden?\nGroepen en telefoonkoppelingen worden vervangen; de console zelf verandert niet.${lost}`))
+      bridge.loadShow(x.id);
+  };
+  return (
+    <section class="shows">
+      <div class="show-head">
+        <div>
+          <span class="show-label">Show</span>
+          <strong>{active ? active.name : 'geen show geladen'}</strong>
+          {active && shows?.dirty && <span class="badge">gewijzigd</span>}
+        </div>
+        <div class="show-actions">
+          {active && (
+            <button class={shows?.dirty ? 'primary' : ''} disabled={!shows?.dirty} onClick={() => bridge.saveShow({ id: active.id })}>
+              Bewaren
+            </button>
+          )}
+          <button onClick={saveAs}>{active ? 'Bewaren als…' : 'Bewaren als show…'}</button>
+        </div>
+      </div>
+      {shows && shows.list.length > 0 && (
+        <ul class="show-list">
+          {shows.list.map((x) => (
+            <li key={x.id} class={x.id === shows.active ? 'active' : ''}>
+              <div class="show-info">
+                <strong>{x.name}</strong>
+                <span>
+                  {x.groups} {x.groups === 1 ? 'groep' : 'groepen'} · {x.devices} {x.devices === 1 ? 'telefoon' : 'telefoons'} · {ago(x.updated)}
+                </span>
+              </div>
+              <button onClick={() => load(x)}>{x.id === shows.active ? 'Opnieuw' : 'Laden'}</button>
+              <button
+                class="forget"
+                title="Verwijderen"
+                aria-label={`Show ${x.name} verwijderen`}
+                onClick={() => confirm(`Show "${x.name}" verwijderen?`) && bridge.deleteShow(x.id)}
+              >
+                ×
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function Devices({ s }: { s: AppState }) {
   const auxes = s.console?.auxes ?? [];
   const list = s.devices ?? [];
   const rename = (d: DeviceInfo) => {

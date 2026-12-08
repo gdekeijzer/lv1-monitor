@@ -706,3 +706,82 @@ legend {
   padding: 6px 12px;
   color: var(--dim);
 }
+
+.shows {
+  margin-bottom: 28px;
+  padding-bottom: 20px;
+  border-bottom: 1px solid var(--line);
+}
+
+.show-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.show-head strong {
+  font-size: 18px;
+}
+
+.show-label {
+  display: block;
+  color: var(--dim);
+  font-size: 13px;
+}
+
+.badge {
+  margin-left: 8px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-text);
+  font-size: 12px;
+  font-weight: 600;
+  vertical-align: middle;
+}
+
+.show-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.show-list {
+  list-style: none;
+  margin: 16px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.show-list li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 8px 10px;
+}
+
+.show-list li.active {
+  border-color: var(--accent);
+}
+
+.show-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.show-info span {
+  color: var(--dim);
+  font-size: 13px;
+}
+
+.show-list .forget {
+  padding: 6px 12px;
+  color: var(--dim);
+}

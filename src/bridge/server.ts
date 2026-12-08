@@ -14,6 +14,7 @@ import { AuxPool } from './aux-pool.ts';
 import { GroupMover, type GroupDef } from './groups.ts';
 import { GroupStore } from './group-store.ts';
 import { DeviceStore } from './device-store.ts';
+import { ShowStore, type Show } from './show-store.ts';
 import {
   PROTOCOL_VERSION,
   type ClientMessage,
@@ -21,6 +22,7 @@ import {
   type DeviceInfo,
   type GroupState,
   type Role,
+  type ShowInfo,
   type ServerMessage,
 } from './api.ts';
 
@@ -29,6 +31,8 @@ export interface BridgeServerOptions {
   store: GroupStore;
   /** Telefoons en hun vaste aux; zonder deze optie alleen in het geheugen. */
   devices?: DeviceStore;
+  /** Bewaarde shows; zonder deze optie alleen in het geheugen. */
+  shows?: ShowStore;
   host?: string;
   port?: number;
   /** Na een eigen wijziging krijgt een client de terugmelding van dat kanaal zo lang niet. */
@@ -51,6 +55,7 @@ interface Session {
   device?: string;
   /** Engineer die de apparatenlijst bekijkt en wijzigingen wil krijgen. */
   watchDevices: boolean;
+  watchShows: boolean;
   subs: Set<number>;
   /** `${aux}|${param}|${kanaal}` → tijdstip van de laatste eigen wijziging. */
   recentSets: Map<string, number>;
@@ -89,12 +94,14 @@ export class BridgeServer {
   private readonly pool: AuxPool;
   private readonly store: GroupStore;
   private readonly devices: DeviceStore;
+  private readonly shows: ShowStore;
 
   constructor(opts: BridgeServerOptions) {
     this.opts = opts;
     this.pool = opts.pool;
     this.store = opts.store;
     this.devices = opts.devices ?? new DeviceStore();
+    this.shows = opts.shows ?? new ShowStore();
     this.http = http.createServer((req, res) => this.onHttp(req, res));
     this.wss = new WebSocketServer({ server: this.http, path: '/ws', maxPayload: 64 * 1024 });
     this.wss.on('connection', (ws) => this.onConnection(ws));
@@ -207,6 +214,7 @@ export class BridgeServer {
       role: pinRequired ? 'musician' : 'engineer',
       badLogins: 0,
       watchDevices: false,
+      watchShows: false,
       subs: new Set(),
       recentSets: new Map(),
     };
@@ -312,6 +320,7 @@ export class BridgeServer {
         if (g.id) this.movers.get(aux)?.forget(g.id);
         this.store.upsert(aux, { id: g.id, name: g.name.trim(), members });
         this.toSubscribers(aux, { type: 'groups', aux, groups: this.groupStates(aux) });
+        this.showsChanged();
         return;
       }
       case 'deleteGroup': {
@@ -320,6 +329,7 @@ export class BridgeServer {
         if (!this.store.remove(aux, String(m.id))) throw new BadRequest(`onbekende groep '${m.id}'`);
         this.movers.get(aux)?.forget(String(m.id));
         this.toSubscribers(aux, { type: 'groups', aux, groups: this.groupStates(aux) });
+        this.showsChanged();
         return;
       }
       case 'listDevices': {
@@ -349,6 +359,41 @@ export class BridgeServer {
         // Nog verbonden? Dan meldt hij zich bij de volgende verbinding als nieuw (los) apparaat.
         for (const x of this.sessions) if (x.device === id) this.devices.seen(id, 'Apparaat');
         this.applyDeviceChange(id);
+        return;
+      }
+      case 'listShows': {
+        this.requireEngineer(s);
+        s.watchShows = true;
+        this.send(s, this.showsMessage());
+        return;
+      }
+      case 'saveShow': {
+        this.requireEngineer(s);
+        const name = m.name === undefined ? undefined : cleanName(m.name);
+        if (m.name !== undefined && !name) throw new BadRequest('naam mag niet leeg zijn');
+        if (m.id === undefined && !name) throw new BadRequest('een nieuwe show heeft een naam nodig');
+        const show = this.shows.save({
+          id: m.id === undefined ? undefined : String(m.id),
+          name,
+          groups: this.store.snapshot(),
+          devices: this.devices.bindings(),
+        });
+        if (!show) throw new BadRequest('onbekende show');
+        this.log(`show "${show.name}" bewaard`);
+        this.showsChanged();
+        return;
+      }
+      case 'loadShow': {
+        this.requireEngineer(s);
+        const show = this.shows.get(String(m.id));
+        if (!show) throw new BadRequest('onbekende show');
+        this.loadShow(show);
+        return;
+      }
+      case 'deleteShow': {
+        this.requireEngineer(s);
+        if (!this.shows.remove(String(m.id))) throw new BadRequest('onbekende show');
+        this.showsChanged();
         return;
       }
       case 'setGroup': {
@@ -432,6 +477,46 @@ export class BridgeServer {
       if (!s.watchDevices || s.role !== 'engineer') continue;
       list ??= this.deviceInfos();
       this.send(s, { type: 'devices', devices: list });
+    }
+    this.showsChanged();
+  }
+
+  // ---------------------------------------------------------------- shows
+
+  private loadShow(show: Show) {
+    // Groepen vervangen; lopende gebaren op die auxen vervallen.
+    for (const aux of this.store.replaceAll(show.groups)) {
+      this.movers.get(aux)?.dispose();
+      this.movers.delete(aux);
+      this.toSubscribers(aux, { type: 'groups', aux, groups: this.groupStates(aux) });
+    }
+    this.shows.setActive(show.id);
+    for (const id of this.devices.applyBindings(show.devices)) this.applyDeviceChange(id);
+    this.log(`show "${show.name}" geladen`);
+    this.showsChanged();
+  }
+
+  private showsMessage(): ServerMessage {
+    const active = this.shows.active;
+    const dirty =
+      !!active &&
+      (canonical(active.groups) !== canonical(this.store.snapshot()) || canonical(active.devices) !== canonical(this.devices.bindings()));
+    const shows: ShowInfo[] = this.shows.list().map((x) => ({
+      id: x.id,
+      name: x.name,
+      updated: x.updated,
+      groups: Object.values(x.groups).reduce((n, l) => n + l.length, 0),
+      devices: Object.keys(x.devices).length,
+    }));
+    return { type: 'shows', shows, active: active?.id ?? null, dirty };
+  }
+
+  private showsChanged() {
+    let msg: ServerMessage | undefined;
+    for (const s of this.sessions) {
+      if (!s.watchShows || s.role !== 'engineer') continue;
+      msg ??= this.showsMessage();
+      this.send(s, msg);
     }
   }
 
@@ -586,6 +671,15 @@ function channel(v: unknown): ChannelRef {
   if (typeof c !== 'object' || c === null || !Number.isInteger(c.type) || !Number.isInteger(c.index) || c.type < 0 || c.index < 0)
     throw new BadRequest('kanaal moet { type, index } zijn met gehele getallen ≥ 0');
   return { type: c.type, index: c.index };
+}
+
+/** JSON met gesorteerde sleutels, om inhoud te vergelijken los van volgorde. */
+function canonical(v: unknown): string {
+  return JSON.stringify(v, (_k, x: unknown) =>
+    x && typeof x === 'object' && !Array.isArray(x)
+      ? Object.fromEntries(Object.entries(x as Record<string, unknown>).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+      : x,
+  );
 }
 
 function cleanName(v: unknown): string | undefined {

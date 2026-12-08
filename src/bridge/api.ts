@@ -38,6 +38,13 @@ export type ClientMessage = Req &
     /** Alleen engineer: apparaat hernoemen of aan een aux koppelen (null = losmaken). */
     | { type: 'setDevice'; device: string; name?: string; aux?: number | null }
     | { type: 'forgetDevice'; device: string }
+    /** Alleen engineer: showlijst opvragen en daarna wijzigingen blijven ontvangen. */
+    | { type: 'listShows' }
+    /** Groepen + telefoonkoppelingen bewaren: zonder id als nieuwe show (met name), met id overschrijven. */
+    | { type: 'saveShow'; id?: string; name?: string }
+    /** Show laden: vervangt alle groepen en koppelingen. De console zelf verandert niet. */
+    | { type: 'loadShow'; id: string }
+    | { type: 'deleteShow'; id: string }
     /** Groepspositie in dB (begint op 0). Kanalen schuiven mee met (positie − positie bij begin gebaar). */
     | { type: 'setGroup'; aux: number; id: string; value: number }
     /** Loslaten; anders eindigt het gebaar na 500 ms zonder beweging. */
@@ -60,6 +67,15 @@ export interface DeviceInfo {
   online: boolean;
 }
 
+export interface ShowInfo {
+  id: string;
+  name: string;
+  updated: number;
+  /** Aantal groepen (alle auxen samen) en gekoppelde telefoons. */
+  groups: number;
+  devices: number;
+}
+
 export interface GroupState extends GroupDef {
   position: number;
 }
@@ -71,6 +87,8 @@ export type ServerMessage =
   /** Dit apparaat: naam en aux. `locked`: als muzikant vast aan `aux` (alleen engineer wisselt). */
   | { type: 'device'; id: string; name: string; aux: number | null; locked: boolean }
   | { type: 'devices'; devices: DeviceInfo[] }
+  /** `dirty`: groepen of koppelingen wijken af van de actieve show. */
+  | { type: 'shows'; shows: ShowInfo[]; active: string | null; dirty: boolean }
   | { type: 'console'; console: ConsoleInfo }
   | { type: 'state'; aux: number; status: Lv1Status; snapshot?: MixSnapshot; groups: GroupState[] }
   | { type: 'status'; aux: number; status: Lv1Status; detail?: string }
