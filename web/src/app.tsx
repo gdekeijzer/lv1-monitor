@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
-import { Bridge, chKey, type AppState, type ChannelState, type DeviceInfo, type GroupState, type ShowInfo } from './store.ts';
+import { Bridge, chKey, type AppState, type ChannelState, type DeviceInfo, type GroupState, type ProfileInfo, type ShowInfo } from './store.ts';
 import { Fader, Meter, Slider, fmtDb, fmtHz, fmtPan } from './fader.tsx';
 
 const bridge = new Bridge();
@@ -53,7 +53,7 @@ export function App() {
           {engineer ? 'Muzikant' : 'Engineer'}
         </a>
       </header>
-      {s.error && <div class="toast">{s.error}</div>}
+      {s.error ? <div class="toast">{s.error}</div> : s.notice && <div class="toast notice">{s.notice}</div>}
       {s.aux === undefined ? (
         <AuxPicker s={s} onPick={choose} />
       ) : s.auxStatus !== 'ready' && s.channels.length === 0 ? (
@@ -363,6 +363,18 @@ function Engineer({ s }: { s: AppState }) {
 
   return (
     <main class="engineer">
+      {s.legacyBridge ? (
+        <p class="warning">
+          Deze bridge draait oude code zonder pincode, shows en profielen: iedereen is engineer. Herstart hem met{' '}
+          <code>--engineer-pin</code>.
+        </p>
+      ) : (
+        !s.pinRequired && (
+          <p class="warning">
+            De bridge heeft geen pincode: iedereen op het netwerk is engineer. Start hem met <code>--engineer-pin</code>.
+          </p>
+        )
+      )}
       <Shows s={s} />
       <h2>Groepen voor deze mix</h2>
       <ul class="group-list">
@@ -382,6 +394,7 @@ function Engineer({ s }: { s: AppState }) {
         </button>
         {s.pinRequired && <button onClick={() => bridge.logout()}>Uitloggen</button>}
       </div>
+      <Profiles s={s} />
       <Devices s={s} />
     </main>
   );
@@ -451,6 +464,55 @@ function Shows({ s }: { s: AppState }) {
           ))}
         </ul>
       )}
+    </section>
+  );
+}
+
+function Profiles({ s }: { s: AppState }) {
+  const auxName = (aux: number) => s.console?.auxes.find((a) => a.index === aux)?.name ?? `Aux ${aux + 1}`;
+  const here = s.aux === undefined ? '' : auxName(s.aux);
+  const list = s.profiles ?? [];
+  const save = () => {
+    const name = prompt(`Naam van het profiel (groepen en mix van ${here})`, '')?.trim();
+    if (name) bridge.saveProfile(name);
+  };
+  const apply = (p: ProfileInfo) => {
+    if (
+      confirm(
+        `Profiel "${p.name}" op ${here} zetten?\n\nDe groepen van ${here} worden vervangen en niveaus, aan/uit, pan, master en EQ worden op de console gezet.`,
+      )
+    )
+      bridge.applyProfile(p.id);
+  };
+  return (
+    <section class="profiles">
+      <h2>Profielen</h2>
+      <p class="hint">Een profiel bewaart de groepen én de mix (niveaus, pan, master, EQ) van een aux, om op deze of een andere aux te zetten.</p>
+      <ul class="show-list">
+        {list.map((p) => (
+          <li key={p.id}>
+            <div class="show-info">
+              <strong>{p.name}</strong>
+              <span>
+                {p.groups} {p.groups === 1 ? 'groep' : 'groepen'} · {p.channelsOn} kanalen aan · van {auxName(p.fromAux)} · {ago(p.updated)}
+              </span>
+            </div>
+            <button onClick={() => apply(p)}>Op {here}</button>
+            <button
+              class="forget"
+              title="Verwijderen"
+              aria-label={`Profiel ${p.name} verwijderen`}
+              onClick={() => confirm(`Profiel "${p.name}" verwijderen?`) && bridge.deleteProfile(p.id)}
+            >
+              ×
+            </button>
+          </li>
+        ))}
+        {list.length === 0 && <li class="empty">Nog geen profielen.</li>}
+      </ul>
+      <div class="actions inline">
+        <button onClick={save}>Mix van {here} bewaren als profiel…</button>
+      </div>
     </section>
   );
 }

@@ -400,3 +400,58 @@ test('shows: groepen en koppelingen bewaren en terugzetten', async (t) => {
   const file = JSON.parse(readFileSync(join(dir, 'shows.json'), 'utf8')) as { shows: { name: string }[] };
   assert.deepEqual(file.shows.map((x) => x.name), ['Zondag']);
 });
+
+test('profiel: groepen + mixstand van aux 0 op aux 1 zetten', async (t) => {
+  const { connect } = await setup(t, undefined, '4711');
+  const kick = { type: 0, index: 0 };
+  const e = await connect();
+  await e.next('hello');
+  await e.request({ type: 'login', pin: '4711' });
+  await subscribed(e, 0);
+  await subscribed(e, 1);
+
+  const m = await connect();
+  await m.next('hello');
+  m.send({ type: 'identify', device: 'phone-prof-1' });
+  assert.equal((await m.request({ type: 'listProfiles' })).type, 'error'); // alleen engineer
+
+  await e.request({ type: 'setSend', aux: 0, ch: kick, gain: -3.5, on: true, pan: -20 });
+  await e.request({ type: 'setMaster', aux: 0, gain: -5 });
+  await e.request({ type: 'setEq', aux: 0, band: 2, gain: 4 });
+  await e.request({ type: 'defineGroup', aux: 0, group: { name: 'Drums', members: [kick] } });
+  await sleep(300); // terugmeldingen van de nep-LV1
+
+  e.send({ type: 'listProfiles' });
+  await e.next('profiles');
+  assert.equal((await e.request({ type: 'saveProfile', aux: 0, name: 'Jan' })).type, 'ack');
+  const list = await e.next('profiles', (x) => x.profiles.length === 1);
+  const jan = list.profiles[0]!;
+  assert.deepEqual([jan.name, jan.fromAux, jan.groups], ['Jan', 0, 1]);
+
+  const from = e.msgs.length;
+  assert.equal((await e.request({ type: 'applyProfile', aux: 1, id: jan.id })).type, 'ack');
+  const notice = await e.next('notice', () => true, 3000, from);
+  const n = Number(/: (\d+) wijziging/.exec(notice.message)?.[1]);
+  assert.ok(n >= 3, notice.message);
+  const groups = await e.next('groups', (x) => x.aux === 1, 3000, from);
+  assert.deepEqual(groups.groups.map((g) => g.name), ['Drums']);
+  await sleep(600);
+
+  // Aux 1 heeft nu dezelfde mix als aux 0.
+  e.send({ type: 'unsubscribe', aux: 0 });
+  e.send({ type: 'unsubscribe', aux: 1 });
+  const s0 = (await subscribed(e, 0)).snapshot!;
+  const s1 = (await subscribed(e, 1)).snapshot!;
+  const mixOf = (snap: typeof s0) => snap.channels.map((c) => [c.type, c.index, c.gain, c.on, c.pan]);
+  assert.deepEqual(mixOf(s1), mixOf(s0));
+  assert.equal(s1.master.db, -5);
+  assert.equal(s1.eq[2]!.gain, 4);
+
+  // Nog eens toepassen: niets meer te doen.
+  const again = e.msgs.length;
+  await e.request({ type: 'applyProfile', aux: 1, id: jan.id });
+  assert.match((await e.next('notice', () => true, 3000, again)).message, /: 0 wijzigingen/);
+
+  await e.request({ type: 'deleteProfile', id: jan.id });
+  await e.next('profiles', (x) => x.profiles.length === 0);
+});

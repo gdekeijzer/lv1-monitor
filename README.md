@@ -33,7 +33,12 @@ mix koppelen of hernoemen (lijst "Telefoons" op het engineerscherm). Koppelingen
 Shows: bovenaan het engineerscherm bewaar je alle groepen (alle mixen) en telefoonkoppelingen
 onder een naam, en zet je ze later met "Laden" terug. Laden raakt de console niet: niveaus,
 pan en EQ komen uit de LV1-scene. Telefoons die niet in de show staan worden los. Wijzig je
-na het laden iets, dan staat de show op "gewijzigd" tot je hem bewaart. Opslag: `data/shows.json`. Toevoegen aan het beginscherm maakt er een app van (manifest + service worker).
+na het laden iets, dan staat de show op "gewijzigd" tot je hem bewaart. Opslag: `data/shows.json`.
+
+Profielen: een profiel bewaart de groepen én de mix (niveaus, aan/uit, pan, master, EQ) van
+één aux. "Op <mix>" zet het op de aux die je bekijkt: de groepen worden vervangen en alleen de
+waarden die verschillen gaan naar de console, gedoseerd (25 per 50 ms). Dit schrijft wél naar
+de LV1 en overschrijft de scene voor die aux. Opslag: `data/profiles.json`. Toevoegen aan het beginscherm maakt er een app van (manifest + service worker).
 Faders en schuiven slepen relatief (geen sprong bij aanraken); dubbeltik zet terug (0 dB, C).
 
 ### Daemon
@@ -64,11 +69,13 @@ WebSocket op `ws://<bridge>:8080/ws`, JSON. Volledige berichtdefinities in
 | `{"type":"setDevice","device":"<id>","aux":1,"name":"Jan"}` | engineer: koppelen (`aux: null` = los) of hernoemen; `forgetDevice` |
 | `{"type":"listShows"}` | engineer: shows, daarna `shows` bij elke wijziging |
 | `{"type":"saveShow","name":"Zaterdag"}` | engineer: nieuwe show; met `id` overschrijven. `loadShow`, `deleteShow` met `id` |
+| `{"type":"saveProfile","aux":0,"name":"Jan"}` | engineer: groepen + mix van aux 0 als profiel; `listProfiles`, `deleteProfile` |
+| `{"type":"applyProfile","aux":1,"id":"…"}` | engineer: profiel op aux 1 zetten (schrijft naar de console); antwoord `notice` |
 
 Groepen en apparaten beheren mag alleen een engineer. Met een pincode mag een muzikant alleen
 `subscribe` op de aux van zijn apparaat (een los apparaat raakt vast aan de eerste die het kiest).
 
-De bridge stuurt `hello` (met `role` en `pinRequired`), `role`, `device`, `devices`, `shows`, `console`, `state`, `status`, `send`, `channels`, `master`, `eq`,
+De bridge stuurt `hello` (met `role` en `pinRequired`), `role`, `device`, `devices`, `shows`, `profiles`, `notice`, `console`, `state`, `status`, `send`, `channels`, `master`, `eq`,
 `groups`, `group`, en `ack`/`error` als het verzoek een `req` had. Je eigen wijzigingen krijg
 je 500 ms niet als terugmelding, zodat een fader onder je vinger niet terugspringt. Kanalen die
 een groepsbeweging meeneemt krijg je wél terug.

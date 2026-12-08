@@ -785,3 +785,41 @@ legend {
   padding: 6px 12px;
   color: var(--dim);
 }
+
+.toast.notice {
+  background: var(--panel-2);
+  border: 1px solid var(--ok);
+  color: var(--text);
+}
+
+.profiles {
+  margin-top: 32px;
+}
+
+.profiles .show-list {
+  margin: 0;
+}
+
+.profiles .show-list li.empty {
+  color: var(--dim);
+  background: none;
+  border: 0;
+  padding: 0;
+}
+
+.profiles .actions.inline {
+  margin-top: 12px;
+}
+
+.warning {
+  margin: 0 0 20px;
+  padding: 12px 14px;
+  border-radius: var(--radius);
+  border: 1px solid var(--warn);
+  color: var(--text);
+  background: color-mix(in srgb, var(--warn) 12%, transparent);
+}
+
+.warning code {
+  font-size: 0.9em;
+}

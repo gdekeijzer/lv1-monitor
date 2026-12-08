@@ -96,7 +96,8 @@ src/bridge/            groups.ts (GroupMover, dB-groepen), aux-pool.ts (verbindi
                        api.ts (WebSocket-berichten), server.ts (HTTP /health + ws /ws),
                        group-store.ts (groepen in data/groups.json), device-store.ts
                        (telefoons en hun aux in data/devices.json), show-store.ts
-                       (shows in data/shows.json), main.ts (daemon)
+                       (shows in data/shows.json), profile-store.ts (profielen in
+                       data/profiles.json), main.ts (daemon)
 web/                   PWA (Preact + Vite): store.ts (ws-verbinding en stand), fader.tsx
                        (fadercurve: 0,75 = 0 dB), app.tsx (muzikant + engineer op #/engineer).
                        Types gedeeld met de bridge via src/bridge/api.ts. Build → web/dist.
@@ -123,8 +124,11 @@ research/*.pcap        captures per scenario (nummers uit het testplan)
 - Shows (besloten 2026-12-08): een show bewaart alleen groepen (alle auxen) en
   telefoonkoppelingen; laden raakt de console niet (de mix komt uit de LV1-scene). Telefoons
   die niet in de show staan worden los. data/shows.json, met actieve show en "gewijzigd".
-- Nog open: HTTPS (service worker werkt op iOS alleen via HTTPS of localhost), profielen
-  (instellingen van een muzikant die meegaan naar een andere aux).
+- Profielen (besloten 2026-12-09): groepen + mixstand (sends gain/on/pan, master, EQ freq/gain)
+  van een aux; de engineer zet een profiel op een aux. Dat vervangt de groepen en schrijft
+  alleen verschillen naar de console, 25 waarden per 50 ms. data/profiles.json.
+  Alleen getest tegen de nep-LV1; nog niet op de echte console.
+- Nog open: HTTPS (service worker werkt op iOS alleen via HTTPS of localhost).
 
 ## Fase 1 (bridge, gebouwd)
 Bridge-daemon in Node.js:

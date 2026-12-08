@@ -3,12 +3,12 @@
  * daarna opnieuw op de gekozen aux. Eigen wijzigingen worden direct lokaal toegepast
  * (de bridge stuurt ze ons niet terug), faderbewegingen worden samengevoegd tot ~30/s.
  */
-import type { ConsoleInfo, DeviceInfo, GroupState, Role, ServerMessage, ShowInfo } from '../../src/bridge/api.ts';
+import type { ConsoleInfo, DeviceInfo, GroupState, ProfileInfo, Role, ServerMessage, ShowInfo } from '../../src/bridge/api.ts';
 import type { ChannelRef } from '../../src/protocol/messages.ts';
 import type { Lv1Status } from '../../src/protocol/lv1-client.ts';
 import type { ChannelState, EqBandState } from '../../src/protocol/mix-state.ts';
 
-export type { ChannelState, GroupState, ConsoleInfo, ChannelRef, DeviceInfo, ShowInfo };
+export type { ChannelState, GroupState, ConsoleInfo, ChannelRef, DeviceInfo, ShowInfo, ProfileInfo };
 
 export const chKey = (c: ChannelRef) => `${c.type}:${c.index}`;
 
@@ -24,13 +24,19 @@ export interface AppState {
   groups: GroupState[];
   role: Role;
   pinRequired: boolean;
+  /** Bridge van vóór de pincode (hello zonder pinRequired): herstarten met nieuwe code nodig. */
+  legacyBridge?: boolean;
   /** Dit apparaat zoals de bridge het kent. `locked`: vast aan `aux`, alleen de engineer wisselt. */
   device?: { id: string; name: string; aux: number | null; locked: boolean };
   /** Apparatenlijst (alleen engineer, na watchDevices). */
   devices?: DeviceInfo[];
   /** Shows (alleen engineer, na watchEngineer). */
   shows?: { list: ShowInfo[]; active: string | null; dirty: boolean };
+  /** Profielen (alleen engineer, na watchEngineer). */
+  profiles?: ProfileInfo[];
   error?: string;
+  /** Mededeling (geen fout), bijv. na het toepassen van een profiel. */
+  notice?: string;
 }
 
 const PIN_KEY = 'lv1monitor.pin';
@@ -104,6 +110,7 @@ export class Bridge {
   private retry = 0;
   private pending = new Map<string, { msg: object; timer?: ReturnType<typeof setTimeout>; last: number }>();
   private errorTimer?: ReturnType<typeof setTimeout>;
+  private noticeTimer?: ReturnType<typeof setTimeout>;
   private readonly url: string;
 
   constructor(url = defaultUrl()) {
@@ -190,7 +197,12 @@ export class Bridge {
       case 'hello': {
         // Oudere bridge zonder pincode stuurt geen rol mee: dan is iedereen engineer.
         const pinRequired = m.pinRequired ?? false;
-        this.set({ console: m.console, role: m.role ?? (pinRequired ? 'musician' : 'engineer'), pinRequired });
+        this.set({
+          console: m.console,
+          role: m.role ?? (pinRequired ? 'musician' : 'engineer'),
+          pinRequired,
+          legacyBridge: m.pinRequired === undefined,
+        });
         // Engineer-apparaat: na herverbinden zelf weer inloggen met de bewaarde pincode.
         const pin = storage.get(PIN_KEY);
         if (pinRequired && pin) this.raw({ type: 'login', pin, req: 'autologin' });
@@ -217,6 +229,14 @@ export class Bridge {
         return;
       case 'shows':
         this.set({ shows: { list: m.shows, active: m.active, dirty: m.dirty } });
+        return;
+      case 'profiles':
+        this.set({ profiles: m.profiles });
+        return;
+      case 'notice':
+        clearTimeout(this.noticeTimer);
+        this.set({ notice: m.message });
+        this.noticeTimer = setTimeout(() => this.set({ notice: undefined }), 5000);
         return;
       case 'console':
         this.set({ console: m.console });
@@ -319,6 +339,23 @@ export class Bridge {
   private requestEngineerLists() {
     this.raw({ type: 'listDevices' });
     this.raw({ type: 'listShows' });
+    this.raw({ type: 'listProfiles' });
+  }
+
+  /** Groepen + mix van de huidige aux als nieuw profiel bewaren. */
+  saveProfile(name: string) {
+    if (this.state.aux === undefined) return;
+    this.raw({ type: 'saveProfile', aux: this.state.aux, name });
+  }
+
+  /** Profiel op de huidige aux zetten (schrijft naar de console). */
+  applyProfile(id: string) {
+    if (this.state.aux === undefined) return;
+    this.raw({ type: 'applyProfile', aux: this.state.aux, id });
+  }
+
+  deleteProfile(id: string) {
+    this.raw({ type: 'deleteProfile', id });
   }
 
   /** Nieuwe show (met naam) of de show met dit id overschrijven. */

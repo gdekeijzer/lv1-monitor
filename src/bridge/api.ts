@@ -45,6 +45,16 @@ export type ClientMessage = Req &
     /** Show laden: vervangt alle groepen en koppelingen. De console zelf verandert niet. */
     | { type: 'loadShow'; id: string }
     | { type: 'deleteShow'; id: string }
+    /** Alleen engineer: profielenlijst opvragen en daarna wijzigingen blijven ontvangen. */
+    | { type: 'listProfiles' }
+    /** Groepen + mixstand van deze aux bewaren: zonder id als nieuw profiel (met name), met id overschrijven. */
+    | { type: 'saveProfile'; aux: number; id?: string; name?: string }
+    /**
+     * Profiel op deze aux zetten: vervangt de groepen en schrijft niveaus, aan/uit, pan, master
+     * en EQ naar de console (alleen wat verschilt). Antwoord: `notice` met het aantal wijzigingen.
+     */
+    | { type: 'applyProfile'; aux: number; id: string }
+    | { type: 'deleteProfile'; id: string }
     /** Groepspositie in dB (begint op 0). Kanalen schuiven mee met (positie − positie bij begin gebaar). */
     | { type: 'setGroup'; aux: number; id: string; value: number }
     /** Loslaten; anders eindigt het gebaar na 500 ms zonder beweging. */
@@ -76,6 +86,16 @@ export interface ShowInfo {
   devices: number;
 }
 
+export interface ProfileInfo {
+  id: string;
+  name: string;
+  updated: number;
+  fromAux: number;
+  groups: number;
+  /** Kanalen die in dit profiel aan staan. */
+  channelsOn: number;
+}
+
 export interface GroupState extends GroupDef {
   position: number;
 }
@@ -89,6 +109,9 @@ export type ServerMessage =
   | { type: 'devices'; devices: DeviceInfo[] }
   /** `dirty`: groepen of koppelingen wijken af van de actieve show. */
   | { type: 'shows'; shows: ShowInfo[]; active: string | null; dirty: boolean }
+  | { type: 'profiles'; profiles: ProfileInfo[] }
+  /** Mededeling voor de gebruiker (geen fout). */
+  | { type: 'notice'; message: string }
   | { type: 'console'; console: ConsoleInfo }
   | { type: 'state'; aux: number; status: Lv1Status; snapshot?: MixSnapshot; groups: GroupState[] }
   | { type: 'status'; aux: number; status: Lv1Status; detail?: string }

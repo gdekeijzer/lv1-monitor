@@ -51,6 +51,15 @@ export class GroupStore {
     return true;
   }
 
+  /** Groepen van één aux vervangen (profiel toepassen); elke groep krijgt een nieuw id. */
+  setAux(aux: number, defs: Omit<GroupDef, 'id'>[]): GroupDef[] {
+    const list = defs.map((d) => ({ id: randomUUID(), name: d.name, members: d.members.map((m) => ({ type: m.type, index: m.index })) }));
+    if (list.length) this.groups.set(aux, list);
+    else this.groups.delete(aux);
+    this.save();
+    return list;
+  }
+
   /** Alle groepen per aux (kopie), voor een show. */
   snapshot(): Record<number, GroupDef[]> {
     const out: Record<number, GroupDef[]> = {};

@@ -15,6 +15,7 @@ import { GroupMover, type GroupDef } from './groups.ts';
 import { GroupStore } from './group-store.ts';
 import { DeviceStore } from './device-store.ts';
 import { ShowStore, type Show } from './show-store.ts';
+import { ProfileStore, type ProfileMix } from './profile-store.ts';
 import {
   PROTOCOL_VERSION,
   type ClientMessage,
@@ -23,6 +24,7 @@ import {
   type GroupState,
   type Role,
   type ShowInfo,
+  type ProfileInfo,
   type ServerMessage,
 } from './api.ts';
 
@@ -33,6 +35,8 @@ export interface BridgeServerOptions {
   devices?: DeviceStore;
   /** Bewaarde shows; zonder deze optie alleen in het geheugen. */
   shows?: ShowStore;
+  /** Bewaarde profielen; zonder deze optie alleen in het geheugen. */
+  profiles?: ProfileStore;
   host?: string;
   port?: number;
   /** Na een eigen wijziging krijgt een client de terugmelding van dat kanaal zo lang niet. */
@@ -56,6 +60,7 @@ interface Session {
   /** Engineer die de apparatenlijst bekijkt en wijzigingen wil krijgen. */
   watchDevices: boolean;
   watchShows: boolean;
+  watchProfiles: boolean;
   subs: Set<number>;
   /** `${aux}|${param}|${kanaal}` → tijdstip van de laatste eigen wijziging. */
   recentSets: Map<string, number>;
@@ -95,6 +100,9 @@ export class BridgeServer {
   private readonly store: GroupStore;
   private readonly devices: DeviceStore;
   private readonly shows: ShowStore;
+  private readonly profiles: ProfileStore;
+  /** Lopende profieltoepassing per aux (gedoseerd versturen). */
+  private readonly applying = new Map<number, ReturnType<typeof setTimeout>>();
 
   constructor(opts: BridgeServerOptions) {
     this.opts = opts;
@@ -102,6 +110,7 @@ export class BridgeServer {
     this.store = opts.store;
     this.devices = opts.devices ?? new DeviceStore();
     this.shows = opts.shows ?? new ShowStore();
+    this.profiles = opts.profiles ?? new ProfileStore();
     this.http = http.createServer((req, res) => this.onHttp(req, res));
     this.wss = new WebSocketServer({ server: this.http, path: '/ws', maxPayload: 64 * 1024 });
     this.wss.on('connection', (ws) => this.onConnection(ws));
@@ -137,6 +146,7 @@ export class BridgeServer {
 
   async close(): Promise<void> {
     for (const m of this.movers.values()) m.dispose();
+    for (const t of this.applying.values()) clearTimeout(t);
     this.devices.flush();
     for (const ws of this.wss.clients) ws.terminate();
     await new Promise<void>((r) => this.wss.close(() => r()));
@@ -215,6 +225,7 @@ export class BridgeServer {
       badLogins: 0,
       watchDevices: false,
       watchShows: false,
+      watchProfiles: false,
       subs: new Set(),
       recentSets: new Map(),
     };
@@ -396,6 +407,55 @@ export class BridgeServer {
         this.showsChanged();
         return;
       }
+      case 'listProfiles': {
+        this.requireEngineer(s);
+        s.watchProfiles = true;
+        this.send(s, this.profilesMessage());
+        return;
+      }
+      case 'saveProfile': {
+        this.requireEngineer(s);
+        const { aux, client } = this.ready(s, m.aux);
+        const name = m.name === undefined ? undefined : cleanName(m.name);
+        if (m.name !== undefined && !name) throw new BadRequest('naam mag niet leeg zijn');
+        if (m.id === undefined && !name) throw new BadRequest('een nieuw profiel heeft een naam nodig');
+        const st = client.state;
+        const mix: ProfileMix = {
+          sends: [...st.channels.values()].map((c) => ({ type: c.type, index: c.index, name: c.name, gain: c.gain, on: c.on, pan: c.pan })),
+          master: { gain: st.master.db, muted: st.master.muted },
+          eq: [...st.eq].map(([band, b]) => ({ band, freq: b.freq, gain: b.gain })),
+        };
+        const groups = this.store.list(aux).map((g) => ({ name: g.name, members: g.members }));
+        const p = this.profiles.save({ id: m.id === undefined ? undefined : String(m.id), name, fromAux: aux, groups, mix });
+        if (!p) throw new BadRequest('onbekend profiel');
+        this.log(`profiel "${p.name}" bewaard vanaf aux ${aux}`);
+        this.profilesChanged();
+        return;
+      }
+      case 'applyProfile': {
+        this.requireEngineer(s);
+        const { aux, client } = this.ready(s, m.aux);
+        const p = this.profiles.get(String(m.id));
+        if (!p) throw new BadRequest('onbekend profiel');
+        // Groepen vervangen; een lopend gebaar op deze aux vervalt.
+        this.store.setAux(aux, p.groups);
+        this.movers.get(aux)?.dispose();
+        this.movers.delete(aux);
+        this.toSubscribers(aux, { type: 'groups', aux, groups: this.groupStates(aux) });
+        this.showsChanged();
+        const ops = mixOps(client, p.mix);
+        this.runPaced(aux, ops);
+        const message = `Profiel "${p.name}" staat op ${this.auxName(aux)}: ${ops.length} ${ops.length === 1 ? 'wijziging' : 'wijzigingen'} naar de console`;
+        this.log(message);
+        this.send(s, { type: 'notice', message });
+        return;
+      }
+      case 'deleteProfile': {
+        this.requireEngineer(s);
+        if (!this.profiles.remove(String(m.id))) throw new BadRequest('onbekend profiel');
+        this.profilesChanged();
+        return;
+      }
       case 'setGroup': {
         const { aux } = this.ready(s, m.aux);
         const g = this.group(aux, m.id);
@@ -494,6 +554,51 @@ export class BridgeServer {
     for (const id of this.devices.applyBindings(show.devices)) this.applyDeviceChange(id);
     this.log(`show "${show.name}" geladen`);
     this.showsChanged();
+  }
+
+  // ---------------------------------------------------------------- profielen
+
+  /**
+   * Veel waarden tegelijk naar de LV1, in porties: 25 per 50 ms (≈ 500/s). Stopt als de
+   * verbinding wegvalt; een nieuwe toepassing op dezelfde aux vervangt de lopende.
+   */
+  private runPaced(aux: number, ops: (() => boolean)[]) {
+    clearTimeout(this.applying.get(aux));
+    this.applying.delete(aux);
+    let i = 0;
+    const step = () => {
+      const client = this.pool.get(aux);
+      if (!client || client.status !== 'ready') {
+        if (i < ops.length) this.log(`[aux ${aux}] profiel afgebroken: ${ops.length - i} waarden niet verstuurd (geen verbinding)`);
+        this.applying.delete(aux);
+        return;
+      }
+      for (const end = Math.min(ops.length, i + 25); i < end; i++) ops[i]!();
+      if (i < ops.length) this.applying.set(aux, setTimeout(step, 50));
+      else this.applying.delete(aux);
+    };
+    step();
+  }
+
+  private profilesMessage(): ServerMessage {
+    const profiles: ProfileInfo[] = this.profiles.list().map((p) => ({
+      id: p.id,
+      name: p.name,
+      updated: p.updated,
+      fromAux: p.fromAux,
+      groups: p.groups.length,
+      channelsOn: p.mix.sends.filter((x) => x.on && x.gain > -144).length,
+    }));
+    return { type: 'profiles', profiles };
+  }
+
+  private profilesChanged() {
+    let msg: ServerMessage | undefined;
+    for (const s of this.sessions) {
+      if (!s.watchProfiles || s.role !== 'engineer') continue;
+      msg ??= this.profilesMessage();
+      this.send(s, msg);
+    }
   }
 
   private showsMessage(): ServerMessage {
@@ -671,6 +776,29 @@ function channel(v: unknown): ChannelRef {
   if (typeof c !== 'object' || c === null || !Number.isInteger(c.type) || !Number.isInteger(c.index) || c.type < 0 || c.index < 0)
     throw new BadRequest('kanaal moet { type, index } zijn met gehele getallen ≥ 0');
   return { type: c.type, index: c.index };
+}
+
+/** Wat er naar de console moet om de mix van een profiel te krijgen: alleen wat verschilt. */
+function mixOps(client: Lv1Client, mix: ProfileMix): (() => boolean)[] {
+  const st = client.state;
+  const ops: (() => boolean)[] = [];
+  const differs = (a: number | undefined, b: number | undefined, eps: number) => b !== undefined && (a === undefined || Math.abs(a - b) > eps);
+  for (const x of mix.sends) {
+    const ch = { type: x.type, index: x.index };
+    const cur = st.channels.get(channelKey(ch));
+    if (!cur) continue; // kanaal bestaat niet (meer) op deze console
+    if (cur.on !== x.on) ops.push(() => client.setSendOn(ch, x.on));
+    if (differs(cur.gain, x.gain, 0.05)) ops.push(() => client.setSendGain(ch, x.gain));
+    if (differs(cur.pan, x.pan, 0.05)) ops.push(() => client.setSendPan(ch, x.pan));
+  }
+  for (const b of mix.eq) {
+    const cur = st.eq.get(b.band);
+    if (differs(cur?.freq, b.freq, 0.5)) ops.push(() => client.setEqFreq(b.band, b.freq!));
+    if (differs(cur?.gain, b.gain, 0.05)) ops.push(() => client.setEqGain(b.band, b.gain!));
+  }
+  if (differs(st.master.db, mix.master.gain, 0.05)) ops.push(() => client.setMasterGain(mix.master.gain!));
+  if (mix.master.muted !== undefined && st.master.muted !== mix.master.muted) ops.push(() => client.setMasterMute(mix.master.muted!));
+  return ops;
 }
 
 /** JSON met gesorteerde sleutels, om inhoud te vergelijken los van volgorde. */
