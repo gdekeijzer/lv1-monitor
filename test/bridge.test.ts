@@ -1,0 +1,228 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { WebSocket } from 'ws';
+import { AuxPool } from '../src/bridge/aux-pool.ts';
+import { BridgeServer } from '../src/bridge/server.ts';
+import { GroupStore } from '../src/bridge/group-store.ts';
+import type { ServerMessage } from '../src/bridge/api.ts';
+import { FakeLv1, sleep } from './fake-lv1.ts';
+
+class Ws {
+  readonly msgs: ServerMessage[] = [];
+  private waiters: { pred: (m: ServerMessage) => boolean; resolve: (m: ServerMessage) => void }[] = [];
+  readonly ws: WebSocket;
+
+  constructor(url: string) {
+    this.ws = new WebSocket(url);
+    this.ws.on('message', (d) => {
+      const m = JSON.parse(d.toString()) as ServerMessage;
+      this.msgs.push(m);
+      this.waiters = this.waiters.filter((w) => (w.pred(m) ? (w.resolve(m), false) : true));
+    });
+  }
+
+  open() {
+    return new Promise<void>((r, j) => (this.ws.once('open', () => r()), this.ws.once('error', j)));
+  }
+
+  send(m: object) {
+    this.ws.send(JSON.stringify(m));
+  }
+
+  /** Wacht op een bericht dat aan pred voldoet (ook als het al binnen is, vanaf `from`). */
+  next<T extends ServerMessage['type']>(type: T, pred: (m: Extract<ServerMessage, { type: T }>) => boolean = () => true, ms = 3000, from = 0) {
+    const p = (m: ServerMessage) => m.type === type && pred(m as Extract<ServerMessage, { type: T }>);
+    const have = this.msgs.slice(from).find(p);
+    if (have) return Promise.resolve(have as Extract<ServerMessage, { type: T }>);
+    return new Promise<Extract<ServerMessage, { type: T }>>((resolve, reject) => {
+      const t = setTimeout(() => reject(new Error(`timeout op ${type}`)), ms).unref();
+      this.waiters.push({ pred: p, resolve: (m) => (clearTimeout(t), resolve(m as Extract<ServerMessage, { type: T }>)) });
+    });
+  }
+
+  /** Stuur een verzoek en wacht op ack of error. */
+  async request(m: { type: string; [k: string]: unknown }): Promise<ServerMessage> {
+    const req = Math.random().toString(36).slice(2);
+    this.send({ ...m, req });
+    const isMine = (x: ServerMessage) => (x.type === 'ack' || x.type === 'error') && x.req === req;
+    return Promise.race([this.next('ack', isMine), this.next('error', isMine)]);
+  }
+
+  close() {
+    this.ws.close();
+  }
+}
+
+async function setup(t: import('node:test').TestContext, storeFile?: string) {
+  const fake = new FakeLv1();
+  const lv1Port = await fake.listen();
+  const pool = new AuxPool({
+    client: { host: '127.0.0.1', port: lv1Port, discover: false, reconnectMinMs: 50, pingIntervalMs: 100 },
+    idleCloseMs: 100,
+  });
+  const server = new BridgeServer({ pool, store: new GroupStore(storeFile), host: '127.0.0.1', port: 0, groupIdleMs: 100 });
+  const port = await server.listen();
+  pool.start();
+  const clients: Ws[] = [];
+  const connect = async () => {
+    const c = new Ws(`ws://127.0.0.1:${port}/ws`);
+    clients.push(c);
+    await c.open();
+    return c;
+  };
+  t.after(async () => {
+    for (const c of clients) c.ws.terminate();
+    pool.close();
+    await server.close();
+    await fake.close();
+  });
+  return { fake, pool, server, port, connect };
+}
+
+const subscribed = async (c: Ws, aux: number) => {
+  const from = c.msgs.length;
+  c.send({ type: 'subscribe', aux });
+  return c.next('state', (m) => m.aux === aux && m.status === 'ready', 3000, from);
+};
+
+test('hello en console met de auxlijst', async (t) => {
+  const { connect } = await setup(t);
+  const c = await connect();
+  const hello = await c.next('hello');
+  assert.equal(hello.protocol, 1);
+  const cons = await c.next('console', (m) => m.console.status === 'ready');
+  assert.equal(cons.console.version, 'v.17.6.26.456');
+  assert.equal(cons.console.auxes.length, 16);
+  assert.deepEqual(cons.console.auxes[1], { index: 1, name: 'VOX' });
+});
+
+test('abonneren opent een eigen LV1-verbinding per aux', async (t) => {
+  const { connect, fake } = await setup(t);
+  const c = await connect();
+  const st = await subscribed(c, 1);
+  assert.deepEqual(st.snapshot!.aux, { auxId: 9, index: 1, name: 'VOX' });
+  assert.equal(st.snapshot!.channels.length, 48);
+  assert.deepEqual(st.groups, []);
+  assert.deepEqual(fake.sent('/Set/AuxId').map((m) => m.args[0]).sort(), [8, 9]);
+  assert.equal(fake.connections, 2);
+});
+
+test('send zetten: naar de LV1, naar andere clients, niet terug naar de afzender', async (t) => {
+  const { connect, fake } = await setup(t);
+  const a = await connect();
+  const b = await connect();
+  await subscribed(a, 1);
+  await subscribed(b, 1);
+  assert.equal(fake.connections, 2, 'twee clients op dezelfde aux delen één verbinding');
+
+  const res = await a.request({ type: 'setSend', aux: 1, ch: { type: 0, index: 3 }, gain: -6.04 });
+  assert.equal(res.type, 'ack');
+  const upd = await b.next('send', (m) => m.channel.index === 3);
+  assert.equal(upd.channel.gain, -6);
+  assert.equal(upd.channel.name, 'HH');
+  await sleep(100);
+  assert.deepEqual(fake.sent('/Set/Aux/Send/Gain').at(-1)!.args, [0, 3, 9, -6.04]);
+  assert.ok(!a.msgs.some((m) => m.type === 'send'), 'afzender krijgt zijn eigen echo niet');
+
+  await a.request({ type: 'setSend', aux: 1, ch: { type: 0, index: 3 }, on: false, pan: -20 });
+  const on = await b.next('send', (m) => m.channel.index === 3 && !m.channel.on && m.channel.pan === -20);
+  assert.equal(on.channel.on, false);
+});
+
+test('master en mute', async (t) => {
+  const { connect, fake } = await setup(t);
+  const a = await connect();
+  const b = await connect();
+  await subscribed(a, 0);
+  await subscribed(b, 0);
+  await a.request({ type: 'setMaster', aux: 0, gain: -3, muted: true });
+  await b.next('master', (m) => m.gain === -3 && m.muted === true);
+  assert.deepEqual(fake.sent('/Set/Track/Out/Mute').at(-1)!.args, [25, 0, true]);
+});
+
+test('virtuele groep: alle leden schuiven evenveel dB, met plafond', async (t) => {
+  const { connect, fake } = await setup(t);
+  const a = await connect();
+  const b = await connect();
+  const st = await subscribed(a, 0);
+  await subscribed(b, 0);
+  const gains = Object.fromEntries(st.snapshot!.channels.filter((c) => c.type === 0).map((c) => [c.index, c.gain]));
+  // 01-handshake: KICK −0.2, SN T −0.2, SN B 0.1
+  assert.deepEqual([gains[0], gains[1], gains[2]], [-0.2, -0.2, 0.1]);
+
+  const members = [0, 1, 2].map((index) => ({ type: 0, index }));
+  assert.equal((await a.request({ type: 'defineGroup', aux: 0, group: { id: 'drums', name: 'Drums', members } })).type, 'ack');
+  const groups = await b.next('groups', (m) => m.groups.length === 1);
+  assert.deepEqual(groups.groups[0], { id: 'drums', name: 'Drums', members, position: 0 });
+
+  await a.request({ type: 'setGroup', aux: 0, id: 'drums', value: -5 });
+  await b.next('group', (m) => m.position === -5);
+  await b.next('send', (m) => m.channel.index === 2 && m.channel.gain === -4.9);
+  await sleep(80);
+  const last = (i: number) => fake.sent('/Set/Aux/Send/Gain').filter((m) => m.args[1] === i).at(-1)!.args[3] as number;
+  assert.ok(Math.abs(last(0) - -5.2) < 1e-9 && Math.abs(last(1) - -5.2) < 1e-9 && Math.abs(last(2) - -4.9) < 1e-9);
+
+  // Plafond: SN B (hoogste) stopt op +10 → positie hoogstens 9.9 boven het begin van dit gebaar.
+  await a.request({ type: 'setGroup', aux: 0, id: 'drums', value: 50 });
+  const capped = await a.next('group', (m) => m.position > 0);
+  assert.ok(Math.abs(capped.position - 9.9) < 1e-9, `positie ${capped.position}`);
+  await a.request({ type: 'endGroup', aux: 0, id: 'drums' });
+  await sleep(80);
+  assert.ok(Math.abs(last(2) - 10) < 1e-9);
+});
+
+test('fouten komen terug met req', async (t) => {
+  const { connect } = await setup(t);
+  const c = await connect();
+  await c.next('hello');
+  const e1 = await c.request({ type: 'setSend', aux: 2, ch: { type: 0, index: 0 }, gain: 0 });
+  assert.deepEqual(e1.type === 'error' && e1.message, 'niet geabonneerd op aux 2');
+  await subscribed(c, 0);
+  const e2 = await c.request({ type: 'setSend', aux: 0, ch: { type: 0 }, gain: 0 });
+  assert.equal(e2.type, 'error');
+  const e3 = await c.request({ type: 'setGroup', aux: 0, id: 'bestaat-niet', value: 1 });
+  assert.equal(e3.type === 'error' && e3.message, "onbekende groep 'bestaat-niet'");
+  const e4 = await c.request({ type: 'kaas' });
+  assert.equal(e4.type, 'error');
+  c.ws.send('{kapot');
+  const e5 = await c.next('error', (m) => m.message === 'ongeldige JSON');
+  assert.equal(e5.req, undefined);
+});
+
+test('aux-verbinding sluit na laatste afmelding, primaire blijft', async (t) => {
+  const { connect, pool } = await setup(t);
+  const c = await connect();
+  await subscribed(c, 3);
+  assert.equal(pool.get(3)?.status, 'ready');
+  c.send({ type: 'unsubscribe', aux: 3 });
+  await sleep(250);
+  assert.equal(pool.get(3), undefined);
+  assert.equal(pool.get(0)?.status, 'ready');
+});
+
+test('/health', async (t) => {
+  const { connect, port } = await setup(t);
+  const c = await connect();
+  await c.next('console', (m) => m.console.status === 'ready');
+  const res = await fetch(`http://127.0.0.1:${port}/health`);
+  assert.equal(res.status, 200);
+  const body = (await res.json()) as { ok: boolean; clients: number; auxes: { aux: number; status: string; reconnects: number }[] };
+  assert.equal(body.ok, true);
+  assert.equal(body.clients, 1);
+  assert.deepEqual(body.auxes.map((a) => [a.aux, a.status, a.reconnects]), [[0, 'ready', 0]]);
+});
+
+test('groepen blijven bewaard in het bestand', async (t) => {
+  const file = join(mkdtempSync(join(tmpdir(), 'lv1-groups-')), 'groups.json');
+  const { connect } = await setup(t, file);
+  const c = await connect();
+  await subscribed(c, 0);
+  await c.request({ type: 'defineGroup', aux: 0, group: { name: 'Vocals', members: [{ type: 0, index: 20 }, { type: 0, index: 20 }] } });
+  const saved = JSON.parse(readFileSync(file, 'utf8'));
+  assert.equal(saved['0'][0].name, 'Vocals');
+  assert.deepEqual(saved['0'][0].members, [{ type: 0, index: 20 }]); // dubbele eruit
+  assert.equal(new GroupStore(file).list(0)[0]!.name, 'Vocals');
+});

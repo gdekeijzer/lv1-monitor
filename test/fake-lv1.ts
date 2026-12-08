@@ -22,6 +22,21 @@ function recorded() {
   };
 }
 
+/** Opgenomen aux-0-stand omgezet naar een andere aux (aux-ID = 8 + index). */
+function auxStateFor(rec: Buffer[], index: number): OscMessage[] {
+  const auxId = 8 + index;
+  const name = index === 0 ? 'BASS' : index === 1 ? 'VOX' : `Mon ${index + 1}`;
+  return rec.map((raw) => {
+    const m = decodeOsc(raw);
+    const a = [...m.args];
+    if (m.address === '/Aux/Info') (a[0] = auxId), (a[1] = name), (a[2] = 48 + index), (a[5] = index);
+    else if (m.address === '/Aux/Channels') a[a.length - 2] = auxId;
+    else if (m.address.startsWith('/Notify/Sends')) (a[0] = auxId), (a[1] = 48 + index);
+    else if (/^\/Notify\/(EQ\/Band|Track\/Out)\//.test(m.address) || m.address === '/Notify/StemFormatForSource') a[1] = index;
+    return { ...m, args: a };
+  });
+}
+
 export interface FakeOptions {
   /** Niet reageren op /handshake (om de sync-timeout te testen). */
   ignoreHandshake?: boolean;
@@ -36,6 +51,19 @@ export class FakeLv1 {
   connections = 0;
   private rec = recorded();
   private opts: FakeOptions;
+  private auxStates = new Map<number, OscMessage[]>();
+  /** Per verbinding de gekozen aux-ID, om terugmeldingen te verspreiden zoals de LV1 doet. */
+  private selected = new Map<net.Socket, number>();
+
+  /** Stuur een terugmelding naar alle verbindingen die deze aux gekozen hebben. */
+  notifyAux(auxId: number, address: string, types: string, args: OscMessage['args']): void {
+    for (const [sock, id] of this.selected) if (id === auxId && !sock.destroyed) sock.write(encodeFrame(encodeOsc(address, types, args)));
+  }
+
+  /** Stuur een terugmelding naar alle verbindingen. */
+  notifyAll(address: string, types: string, args: OscMessage['args']): void {
+    for (const sock of this.sockets) if (!sock.destroyed) sock.write(encodeFrame(encodeOsc(address, types, args)));
+  }
 
   constructor(opts: FakeOptions = {}) {
     this.opts = opts;
@@ -67,7 +95,7 @@ export class FakeLv1 {
   private onConn(sock: net.Socket) {
     this.connections++;
     this.sockets.add(sock);
-    sock.on('close', () => this.sockets.delete(sock));
+    sock.on('close', () => (this.sockets.delete(sock), this.selected.delete(sock)));
     sock.on('error', () => {});
     const dec = new FrameDecoder();
     let silent = false;
@@ -92,15 +120,36 @@ export class FakeLv1 {
           case '/ping':
             msg('/pong', 'hi', m.args);
             break;
-          case '/Set/AuxId':
-            for (const r of this.rec.auxState) send(r);
+          case '/Set/AuxId': {
+            const auxId = m.args[0] as number;
+            this.selected.set(sock, auxId);
+            let st = this.auxStates.get(auxId);
+            if (!st) this.auxStates.set(auxId, (st = auxStateFor(this.rec.auxState, auxId - 8)));
+            for (const r of st) msg(r.address, r.types, r.args);
             if (this.opts.goSilentAfterSync) silent = true;
             break;
+          }
           case '/Set/Aux/Send/Gain': {
             const [t, i, aux, db] = m.args as [number, number, number, number];
-            msg('/Notify/Aux/Send/Gain', 'iiidT', [t, i, aux, Math.round(db * 10) / 10, true]);
+            this.notifyAux(aux, '/Notify/Aux/Send/Gain', 'iiidT', [t, i, aux, Math.round(db * 10) / 10, true]);
             break;
           }
+          case '/Set/Aux/Send/On': {
+            const [t, i, aux, on] = m.args as [number, number, number, boolean];
+            this.notifyAux(aux, '/Notify/Aux/Send/On', `iii${on ? 'T' : 'F'}T`, [t, i, aux, on, true]);
+            break;
+          }
+          case '/Set/Aux/Send/Pan': {
+            const [t, i, aux, pan] = m.args as [number, number, number, number];
+            this.notifyAux(aux, '/Notify/Aux/Send/Pan', 'iiidT', [t, i, aux, pan, true]);
+            break;
+          }
+          case '/Set/Track/Out/Gain':
+            this.notifyAll('/Notify/Track/Out/Gain', 'iidT', [...m.args, true]);
+            break;
+          case '/Set/Track/Out/Mute':
+            this.notifyAll('/Notify/Track/Out/Mute', 'iiiT', [m.args[0]!, m.args[1]!, m.args[2] ? 1 : 0, true]);
+            break;
         }
       }
     });

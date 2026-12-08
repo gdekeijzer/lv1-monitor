@@ -15,7 +15,11 @@ Android; de engineer bereidt shows, profielen en groepen voor in een web-app. Op
 - Groepsplafond: de groep stopt zodra één kanaal op max (+10 dB) staat.
 - Onderkant: groep stopt zodra het laagste kanaal −144 (−∞) haalt (zelfde als MyMon).
 - Bridge remt zelf af naar 20–30 berichten/s en stuurt bij loslaten altijd de eindwaarde.
-- Nog open: groepsoffset in dB (VCA-stijl, exacte balans) of in faderstand (zoals MyMon).
+- Groepsoffset in dB (VCA-stijl, exacte balans), besloten 2026-12-08. Kanalen op −∞ blijven
+  op −∞ en tellen niet mee voor de grenzen. Een gebaar legt bij het begin de kanaalstanden vast;
+  het eindigt bij endGroup of na 500 ms stilstand.
+- Eén LV1-verbinding per aux (zoals elk MyMon-apparaat); de primaire aux (0) blijft altijd open,
+  andere auxen sluiten 30 s na de laatste gebruiker.
 - SoundGrid-mixengine: later onderzoeken, buiten MVP.
 
 ## Protocol (reverse-engineered, getest op LV1-console tenzij anders vermeld)
@@ -87,6 +91,9 @@ lengte van de sectie in tekens en moet bij schrijven opnieuw berekend worden.
 src/protocol/          osc.ts (OSC 1.0), framing.ts, messages.ts (bouwers + parsers),
                        mix-state.ts (stand van één aux), throttle.ts, discover.ts (poortscan),
                        lv1-client.ts (verbinding, handshake, ping, herverbinden, afremmen)
+src/bridge/            groups.ts (GroupMover, dB-groepen), aux-pool.ts (verbinding per aux),
+                       api.ts (WebSocket-berichten), server.ts (HTTP /health + ws /ws),
+                       group-store.ts (groepen in data/groups.json), main.ts (daemon)
 src/cli.ts             test-CLI: `node src/cli.ts scan <ip>` / `node src/cli.ts connect <ip>`
 tools/pcap.ts          pcap-lezer met TCP-reassemblage (geen tshark nodig)
 tools/pcapdump.ts      `npm run dump -- research/01-handshake.pcap [--filter X] [--all]`
