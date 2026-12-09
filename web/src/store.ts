@@ -26,6 +26,8 @@ export interface AppState {
   pinRequired: boolean;
   /** Bridge van vóór de pincode (hello zonder pinRequired): herstarten met nieuwe code nodig. */
   legacyBridge?: boolean;
+  /** De bridge biedt ook HTTPS op deze poort (installatie-uitleg op /setup). */
+  httpsPort?: number;
   /** Dit apparaat zoals de bridge het kent. `locked`: vast aan `aux`, alleen de engineer wisselt. */
   device?: { id: string; name: string; aux: number | null; locked: boolean };
   /** Apparatenlijst (alleen engineer, na watchDevices). */
@@ -202,6 +204,7 @@ export class Bridge {
           role: m.role ?? (pinRequired ? 'musician' : 'engineer'),
           pinRequired,
           legacyBridge: m.pinRequired === undefined,
+          httpsPort: m.httpsPort,
         });
         // Engineer-apparaat: na herverbinden zelf weer inloggen met de bewaarde pincode.
         const pin = storage.get(PIN_KEY);

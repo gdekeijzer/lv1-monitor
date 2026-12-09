@@ -3,6 +3,7 @@
  * stuurt veranderingen van de LV1 door naar wie op die aux geabonneerd is.
  */
 import http from 'node:http';
+import https from 'node:https';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
 import { extname, join, normalize, resolve, sep } from 'node:path';
@@ -16,6 +17,8 @@ import { GroupStore } from './group-store.ts';
 import { DeviceStore } from './device-store.ts';
 import { ShowStore, type Show } from './show-store.ts';
 import { ProfileStore, type ProfileMix } from './profile-store.ts';
+import { mobileconfig, type TlsMaterial } from './tls.ts';
+import { setupPage } from './setup-page.ts';
 import {
   PROTOCOL_VERSION,
   type ClientMessage,
@@ -42,6 +45,10 @@ export interface BridgeServerOptions {
   /** Na een eigen wijziging krijgt een client de terugmelding van dat kanaal zo lang niet. */
   echoHoldMs?: number;
   groupIdleMs?: number;
+  /** HTTPS + wss naast HTTP (zie tls.ts). Zonder deze optie alleen HTTP. */
+  tls?: Pick<TlsMaterial, 'key' | 'cert' | 'caDer' | 'caPem' | 'caName'>;
+  /** Poort voor HTTPS (standaard 8443; 0 = vrije poort). */
+  httpsPort?: number;
   /** Map met de gebouwde PWA (web/dist); zonder deze optie alleen /ws en /health. */
   webRoot?: string;
   /** Pincode voor engineer-acties (groepen beheren). Zonder pincode is iedereen engineer. */
@@ -91,6 +98,9 @@ const MIME: Record<string, string> = {
 
 export class BridgeServer {
   readonly http: http.Server;
+  readonly https?: https.Server;
+  /** Poort waarop HTTPS luistert, na listen(). */
+  httpsPort?: number;
   private readonly wss: WebSocketServer;
   private readonly sessions = new Set<Session>();
   private readonly movers = new Map<number, GroupMover>();
@@ -112,7 +122,19 @@ export class BridgeServer {
     this.shows = opts.shows ?? new ShowStore();
     this.profiles = opts.profiles ?? new ProfileStore();
     this.http = http.createServer((req, res) => this.onHttp(req, res));
-    this.wss = new WebSocketServer({ server: this.http, path: '/ws', maxPayload: 64 * 1024 });
+    if (opts.tls) this.https = https.createServer({ key: opts.tls.key, cert: opts.tls.cert }, (req, res) => this.onHttp(req, res));
+    this.wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 });
+    for (const srv of [this.http, this.https]) {
+      srv?.on('upgrade', (req, socket, head) => {
+        if (new URL(req.url ?? '/', 'http://x').pathname !== '/ws') {
+          socket.destroy();
+          return;
+        }
+        this.wss.handleUpgrade(req, socket, head, (ws) => this.wss.emit('connection', ws, req));
+      });
+      // Een kapotte TLS-handshake (telefoon zonder CA) is geen reden om te stoppen.
+      srv?.on('tlsClientError', () => {});
+    }
     this.wss.on('connection', (ws) => this.onConnection(ws));
     // Fouten van de onderliggende HTTP-server (bijv. poort bezet) komen via listen() terug.
     this.wss.on('error', () => {});
@@ -133,15 +155,26 @@ export class BridgeServer {
     this.opts.log?.(line);
   }
 
+  /** Start HTTP (en HTTPS als tls gezet is). Geeft de HTTP-poort; de HTTPS-poort staat in httpsPort. */
   async listen(): Promise<number> {
-    await new Promise<void>((resolve, reject) => {
-      this.http.once('error', reject);
-      this.http.listen(this.opts.port ?? 8080, this.opts.host ?? '0.0.0.0', () => {
-        this.http.off('error', reject);
-        resolve();
+    const start = (srv: http.Server | https.Server, port: number) =>
+      new Promise<number>((resolve, reject) => {
+        srv.once('error', reject);
+        srv.listen(port, this.opts.host ?? '0.0.0.0', () => {
+          srv.off('error', reject);
+          resolve((srv.address() as AddressInfo).port);
+        });
       });
-    });
-    return (this.http.address() as AddressInfo).port;
+    const port = await start(this.http, this.opts.port ?? 8080);
+    if (this.https) {
+      try {
+        this.httpsPort = await start(this.https, this.opts.httpsPort ?? 8443);
+      } catch (err) {
+        this.http.close();
+        throw err;
+      }
+    }
+    return port;
   }
 
   async close(): Promise<void> {
@@ -150,9 +183,14 @@ export class BridgeServer {
     this.devices.flush();
     for (const ws of this.wss.clients) ws.terminate();
     await new Promise<void>((r) => this.wss.close(() => r()));
-    const closed = new Promise<void>((r) => this.http.close(() => r()));
-    this.http.closeAllConnections();
-    await closed;
+    await Promise.all(
+      [this.http, this.https].map((srv) => {
+        if (!srv?.listening) return undefined;
+        const closed = new Promise<void>((r) => srv.close(() => r()));
+        srv.closeAllConnections();
+        return closed;
+      }),
+    );
   }
 
   // ---------------------------------------------------------------- HTTP
@@ -171,6 +209,37 @@ export class BridgeServer {
           auxes,
         }),
       );
+      return;
+    }
+    const path = (req.url ?? '/').split('?')[0];
+    if (req.method === 'GET' && path === '/setup') {
+      const tls = this.opts.tls;
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' });
+      res.end(
+        setupPage({
+          host: req.headers.host ?? 'localhost',
+          secure: !!(req.socket as { encrypted?: boolean }).encrypted,
+          httpPort: (this.http.address() as AddressInfo | null)?.port ?? 8080,
+          httpsPort: this.httpsPort,
+          caName: tls?.caName,
+        }),
+      );
+      return;
+    }
+    if (req.method === 'GET' && this.opts.tls && path === '/lv1-monitor-ca.mobileconfig') {
+      res.writeHead(200, {
+        'content-type': 'application/x-apple-aspen-config',
+        'content-disposition': 'attachment; filename="lv1-monitor.mobileconfig"',
+      });
+      res.end(mobileconfig(this.opts.tls));
+      return;
+    }
+    if (req.method === 'GET' && this.opts.tls && path === '/lv1-monitor-ca.crt') {
+      res.writeHead(200, {
+        'content-type': 'application/x-x509-ca-cert',
+        'content-disposition': 'attachment; filename="lv1-monitor-ca.crt"',
+      });
+      res.end(this.opts.tls.caDer);
       return;
     }
     if ((req.method === 'GET' || req.method === 'HEAD') && this.opts.webRoot) {
@@ -230,7 +299,14 @@ export class BridgeServer {
       recentSets: new Map(),
     };
     this.sessions.add(session);
-    this.send(session, { type: 'hello', protocol: PROTOCOL_VERSION, console: this.consoleInfo(), role: session.role, pinRequired });
+    this.send(session, {
+      type: 'hello',
+      protocol: PROTOCOL_VERSION,
+      console: this.consoleInfo(),
+      role: session.role,
+      pinRequired,
+      httpsPort: this.httpsPort,
+    });
     ws.on('message', (data, isBinary) => {
       let msg: ClientMessage | undefined;
       try {

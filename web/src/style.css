@@ -823,3 +823,7 @@ legend {
 .warning code {
   font-size: 0.9em;
 }
+
+.hint.install a {
+  color: var(--accent);
+}

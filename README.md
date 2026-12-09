@@ -50,6 +50,16 @@ node src/bridge/main.ts --lv1 192.168.8.214            # poort zoekt hij zelf
 Opties: `--lv1-port N`, `--listen 8080`, `--data ./data` (groepen), `--primary-aux 0`, `--rate 25`,
 `--web <map>` (standaard web/dist als die bestaat), `--engineer-pin 1234` (of `LV1_ENGINEER_PIN`).
 Zonder pincode is iedereen op het netwerk engineer; de bridge waarschuwt daarvoor bij het starten.
+
+HTTPS: de bridge luistert ook op `--https-port 8443` (uitzetten met `--no-https`). Bij de eerste
+start maakt hij met `openssl` een eigen CA in `data/tls/` en een servercertificaat voor de
+namen en IP-adressen van deze Mac (extra namen: `--tls-host naam,naam`). Komt er een adres bij,
+dan maakt hij bij het starten een nieuw servercertificaat met dezelfde CA. De CA mag alleen
+lokale namen (.local, .lan, …) en privé-adressen ondertekenen, dus een uitgelekte sleutel is
+niet bruikbaar voor echte websites. Telefoons installeren de CA eenmalig via
+`http://<bridge>:8080/setup` (iOS-profiel of Android-certificaat); daarna werkt
+`https://<bridge>:8443` en kan de app op het beginscherm met offline-werking.
+Zonder CA blijft gewoon `http://<bridge>:8080` werken.
 `GET /health` geeft status per aux en het aantal herverbindingen (200 = primaire aux klaar).
 
 WebSocket op `ws://<bridge>:8080/ws`, JSON. Volledige berichtdefinities in

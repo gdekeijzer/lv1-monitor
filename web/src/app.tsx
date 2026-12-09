@@ -48,6 +48,11 @@ export function App() {
           <span class="aux-name">LV1 Monitor</span>
         )}
         <span class="spacer" />
+        {location.protocol === 'http:' && s.httpsPort && (
+          <a class="role" href="/setup" title="Als app op je beginscherm zetten">
+            Installeren
+          </a>
+        )}
         <ConnDot s={s} />
         <a class="role" href={engineer ? '#/' : '#/engineer'}>
           {engineer ? 'Muzikant' : 'Engineer'}
@@ -85,6 +90,7 @@ function AuxPicker({ s, onPick }: { s: AppState; onPick: (aux: number) => void }
         <p class="hint">Je keuze wordt op deze telefoon vastgezet. Daarna kan alleen de engineer wisselen.</p>
       )}
       {auxes.length === 0 && <div class="empty">{s.conn === 'open' ? 'Wachten op de LV1…' : 'Verbinden met de bridge…'}</div>}
+      <InstallHint s={s} />
       <div class="grid">
         {auxes.map((a) => (
           <button key={a.index} class="tile" onClick={() => onPick(a.index)}>
@@ -94,6 +100,16 @@ function AuxPicker({ s, onPick }: { s: AppState; onPick: (aux: number) => void }
         ))}
       </div>
     </main>
+  );
+}
+
+/** Via http geopend terwijl de bridge ook HTTPS heeft: wijs op de installatiepagina. */
+function InstallHint({ s }: { s: AppState }) {
+  if (location.protocol !== 'http:' || !s.httpsPort) return null;
+  return (
+    <p class="hint install">
+      Als app op je beginscherm zetten? <a href="/setup">Zo werkt het</a> (eenmalig een certificaat installeren).
+    </p>
   );
 }
 
@@ -375,6 +391,7 @@ function Engineer({ s }: { s: AppState }) {
           </p>
         )
       )}
+      <InstallHint s={s} />
       <Shows s={s} />
       <h2>Groepen voor deze mix</h2>
       <ul class="group-list">

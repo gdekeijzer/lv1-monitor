@@ -17,6 +17,7 @@ import { GroupStore } from './group-store.ts';
 import { DeviceStore } from './device-store.ts';
 import { ShowStore } from './show-store.ts';
 import { ProfileStore } from './profile-store.ts';
+import { ensureTls, localIdentity, type TlsMaterial } from './tls.ts';
 
 const argv = process.argv.slice(2);
 const opt = (name: string, def?: string) => {
@@ -26,7 +27,7 @@ const opt = (name: string, def?: string) => {
 
 const lv1 = opt('lv1');
 if (!lv1 || argv.includes('--help')) {
-  console.log('Gebruik: node src/bridge/main.ts --lv1 <LV1-IP> [--lv1-port N] [--listen 8080] [--data ./data] [--primary-aux 0] [--rate 25] [--web web/dist] [--engineer-pin <pin>]');
+  console.log('Gebruik: node src/bridge/main.ts --lv1 <LV1-IP> [--lv1-port N] [--listen 8080] [--data ./data] [--primary-aux 0] [--rate 25] [--web web/dist] [--engineer-pin <pin>] [--https-port 8443] [--tls-host naam,naam] [--no-https]');
   process.exit(lv1 ? 0 : 1);
 }
 
@@ -48,6 +49,17 @@ const lv1Port = opt('lv1-port');
 const engineerPin = opt('engineer-pin') ?? process.env.LV1_ENGINEER_PIN;
 const defaultWeb = fileURLToPath(new URL('../../web/dist', import.meta.url));
 const webRoot = opt('web', existsSync(defaultWeb) ? defaultWeb : undefined);
+// HTTPS met een eigen CA (data/tls). Lukt dat niet (geen openssl), dan alleen HTTP.
+let tls: TlsMaterial | undefined;
+if (!argv.includes('--no-https')) {
+  try {
+    const extra = (opt('tls-host') ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+    tls = ensureTls(join(dataDir, 'tls'), localIdentity(extra), log);
+  } catch (err) {
+    log(`let op: HTTPS uit, certificaat maken mislukt (${(err as Error).message.split('\n')[0]})`);
+  }
+}
+
 const pool = new AuxPool({
   client: { host: lv1, port: lv1Port ? Number(lv1Port) : undefined, rateHz: Number(opt('rate', '25')) },
   primaryAux: Number(opt('primary-aux', '0')),
@@ -63,6 +75,8 @@ const server = new BridgeServer({
   port: Number(opt('listen', '8080')),
   webRoot,
   engineerPin,
+  tls,
+  httpsPort: Number(opt('https-port', '8443')),
   log,
 });
 
@@ -76,12 +90,15 @@ try {
   port = await server.listen();
 } catch (err) {
   if ((err as NodeJS.ErrnoException).code === 'EADDRINUSE') {
-    console.error(`Poort ${opt('listen', '8080')} is al in gebruik (draait er nog een bridge?). Stop die eerst, of kies --listen <poort>.`);
+    console.error(
+      `Poort ${opt('listen', '8080')} of ${opt('https-port', '8443')} is al in gebruik (draait er nog een bridge?). Stop die eerst, of kies --listen / --https-port.`,
+    );
     process.exit(1);
   }
   throw err;
 }
 log(`bridge luistert op :${port} (ws /ws, /health${webRoot ? ', app /' : ', geen app: draai npm run web:build'}) · LV1 ${lv1}${lv1Port ? `:${lv1Port}` : ' (poort zoeken)'}`);
+if (server.httpsPort) log(`https op :${server.httpsPort} · telefoons instellen: http://${tls!.ips.find((ip) => ip !== '127.0.0.1') ?? 'localhost'}:${port}/setup`);
 if (!engineerPin) log('let op: geen --engineer-pin (of LV1_ENGINEER_PIN); iedereen mag groepen beheren');
 pool.start();
 

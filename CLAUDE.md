@@ -47,7 +47,10 @@ Identiteit van een aux:
 - /Aux/Info ,isidii = aux-ID, naam, trackID (48 + index), master-dB, type, index
 
 Kanalen zijn (type, index): type 0 = ingang (32), 1 = LV1-groepsbus ("Group 1–8", 8),
-2 = FX-return (8). Bevestigd op de console op 2026-12-08. De eerste
+2 = FX-return (8). Bevestigd op de console op 2026-12-08.
+Op 2026-12-09 meldde /Aux/Channels van aux 1 (VOX) één extra bron: type 25, index 0, naam
+"BASS", dus aux 0 als bron in aux 1 (aux-naar-aux-send, vermoedelijk). Aux 0 heeft die niet.
+Zetten op zo'n bron is nog niet getest. De eerste
 int van /Set/Aux/Send/* en /Notify/Aux/Send/* is dat type (in de captures steeds 0).
 
 Zetten (client → LV1):
@@ -97,7 +100,8 @@ src/bridge/            groups.ts (GroupMover, dB-groepen), aux-pool.ts (verbindi
                        group-store.ts (groepen in data/groups.json), device-store.ts
                        (telefoons en hun aux in data/devices.json), show-store.ts
                        (shows in data/shows.json), profile-store.ts (profielen in
-                       data/profiles.json), main.ts (daemon)
+                       data/profiles.json), tls.ts (eigen CA + certificaat), setup-page.ts
+                       (/setup), main.ts (daemon)
 web/                   PWA (Preact + Vite): store.ts (ws-verbinding en stand), fader.tsx
                        (fadercurve: 0,75 = 0 dB), app.tsx (muzikant + engineer op #/engineer).
                        Types gedeeld met de bridge via src/bridge/api.ts. Build → web/dist.
@@ -128,7 +132,11 @@ research/*.pcap        captures per scenario (nummers uit het testplan)
   van een aux; de engineer zet een profiel op een aux. Dat vervangt de groepen en schrijft
   alleen verschillen naar de console, 25 waarden per 50 ms. data/profiles.json.
   Alleen getest tegen de nep-LV1; nog niet op de echte console.
-- Nog open: HTTPS (service worker werkt op iOS alleen via HTTPS of localhost).
+- HTTPS (2026-12-09): eigen CA via openssl in data/tls (10 jaar, naambeperking tot lokale
+  domeinen en privé-IP's), servercertificaat 397 dagen voor alle eigen adressen, vernieuwt
+  zichzelf bij nieuw adres of 30 dagen voor het einde. HTTPS op 8443 naast HTTP op 8080;
+  /setup legt installatie uit (iOS .mobileconfig, Android .crt). Nog niet op een echte
+  iPhone/Android getest.
 
 ## Fase 1 (bridge, gebouwd)
 Bridge-daemon in Node.js:

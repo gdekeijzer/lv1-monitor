@@ -102,7 +102,8 @@ export interface GroupState extends GroupDef {
 
 export type ServerMessage =
   /** pinRequired false: de bridge heeft geen pincode, iedereen is engineer. */
-  | { type: 'hello'; protocol: number; console: ConsoleInfo; role: Role; pinRequired: boolean }
+  /** httpsPort: de bridge biedt ook HTTPS (installatie-uitleg op /setup). */
+  | { type: 'hello'; protocol: number; console: ConsoleInfo; role: Role; pinRequired: boolean; httpsPort?: number }
   | { type: 'role'; role: Role }
   /** Dit apparaat: naam en aux. `locked`: als muzikant vast aan `aux` (alleen engineer wisselt). */
   | { type: 'device'; id: string; name: string; aux: number | null; locked: boolean }
