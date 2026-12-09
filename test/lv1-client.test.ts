@@ -126,7 +126,11 @@ test('probe en scan vinden de nep-LV1 en negeren andere diensten', async (t) => 
   assert.equal(await probeLv1('127.0.0.1', otherPort, { replyTimeoutMs: 300 }), false);
   const lo = Math.min(lv1Port, otherPort) - 5;
   const hi = Math.max(lv1Port, otherPort) + 5;
-  assert.equal(await findLv1Port('127.0.0.1', { from: lo, to: hi, replyTimeoutMs: 300 }), lv1Port);
+  // Andere testbestanden draaien tegelijk hun eigen nep-LV1, mogelijk binnen dit bereik:
+  // eis dus een LV1 (niet de andere dienst), niet per se deze.
+  const found = await findLv1Port('127.0.0.1', { from: lo, to: hi, replyTimeoutMs: 300 });
+  assert.ok(found !== undefined && found !== otherPort);
+  assert.equal(await probeLv1('127.0.0.1', found), true);
 });
 
 test('vindt de LV1 terug op een nieuwe poort', async (t) => {

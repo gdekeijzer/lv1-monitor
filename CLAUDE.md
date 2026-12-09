@@ -48,9 +48,11 @@ Identiteit van een aux:
 
 Kanalen zijn (type, index): type 0 = ingang (32), 1 = LV1-groepsbus ("Group 1–8", 8),
 2 = FX-return (8). Bevestigd op de console op 2026-12-08.
-Op 2026-12-09 meldde /Aux/Channels van aux 1 (VOX) één extra bron: type 25, index 0, naam
-"BASS", dus aux 0 als bron in aux 1 (aux-naar-aux-send, vermoedelijk). Aux 0 heeft die niet.
-Zetten op zo'n bron is nog niet getest. De eerste
+Aux-naar-aux (bevestigd 2026-12-09): /Aux/Channels van aux N bevat ook alle eerdere auxen
+0…N−1 als bron (type 25, index = aux-index, naam = auxnaam, standaard −∞). Aux 0 heeft er geen,
+aux 15 heeft er 15. Geen parseerfout: het bericht is precies 11 × aantal + 2 velden. Dit zijn
+ook de "extra bronnen van type 25" in /Notify/Sends. De app verbergt ze; profielen slaan ze
+niet op. Zetten op zo'n bron is niet getest. De eerste
 int van /Set/Aux/Send/* en /Notify/Aux/Send/* is dat type (in de captures steeds 0).
 
 Zetten (client → LV1):
@@ -100,11 +102,17 @@ src/bridge/            groups.ts (GroupMover, dB-groepen), aux-pool.ts (verbindi
                        group-store.ts (groepen in data/groups.json), device-store.ts
                        (telefoons en hun aux in data/devices.json), show-store.ts
                        (shows in data/shows.json), profile-store.ts (profielen in
-                       data/profiles.json), tls.ts (eigen CA + certificaat), setup-page.ts
-                       (/setup), main.ts (daemon)
-web/                   PWA (Preact + Vite): store.ts (ws-verbinding en stand), fader.tsx
-                       (fadercurve: 0,75 = 0 dB), app.tsx (muzikant + engineer op #/engineer).
+                       data/profiles.json), label-store.ts (mixnamen en kleuren in
+                       data/labels.json), tls.ts (eigen CA + certificaat), setup-page.ts
+                       (/setup), log-buffer.ts, mdns.ts (eigen Bonjour: bekendmaken + zoeken),
+                       service.ts (BridgeService: alles starten/stoppen), main.ts (CLI)
+web/                   Preact + Vite, twee apps: monitor.tsx (artiest, /) en admin.tsx
+                       (engineer, /admin). Gedeeld: store.ts (ws-verbinding, mode monitor|admin),
+                       mixer.tsx (strips, scribble strips, kleuren), fader.tsx (fadercurve:
+                       0,75 = 0 dB, schaal, fijn regelen), style.css (mixer-look).
                        Types gedeeld met de bridge via src/bridge/api.ts. Build → web/dist.
+desktop/               Electron-app (Bridge + Admin): main.ts (bundel via esbuild → dist/main.mjs),
+                       preload.cjs, launcher.html/js/css (startscherm). `npm run desktop`.
 src/cli.ts             test-CLI: `node src/cli.ts scan <ip>` / `node src/cli.ts connect <ip>`
 tools/pcap.ts          pcap-lezer met TCP-reassemblage (geen tshark nodig)
 tools/pcapdump.ts      `npm run dump -- research/01-handshake.pcap [--filter X] [--all]`
@@ -116,7 +124,17 @@ research/lv1osc.py     decoder: tshark -q -z follow,tcp,raw,<stream> | python3 l
 research/lv1set.py     zet één send: python3 lv1set.py <LV1-IP> <poort> <aux-ID> <kanaal> <dB>
 research/*.pcap        captures per scenario (nummers uit het testplan)
 
-## Fase 2 (nu): PWA
+## Iteratie 3 (2026-12-09): aparte apps
+Plan: docs/plan-iteratie-3.md. Gebouwd (alleen tegen de nep-LV1 getest):
+- Desktop-app in Electron (gekozen 2026-12-09): bridge hier starten of verbinden met een bridge
+  op het netwerk. Admin ook in de browser op /admin. Monitor-app op /.
+- Eigen mDNS zonder bibliotheek (`_lv1monitor._tcp`, TXT v/https/pin); `dns-sd -B` ziet hem.
+- Admin: mixbalk bovenin (laatste 4 mixen blijven geabonneerd), console-weergave, groepseditor
+  (kleur, volgorde, kopiëren), bridge-status met QR en live log.
+- Mixnamen zijn een alias in de bridge en kleuren kiest de engineer, tot onderzoek 3.0 laat zien
+  wat de console levert. Cue/solo en echte VU-meters wachten op dat onderzoek.
+
+## Fase 2: PWA
 - Gekozen: Preact + Vite (2026-12-08). Bridge serveert web/dist.
 - Werkt tegen de nep-LV1: mix kiezen, groepen maken (engineer), groep/kanaal/master/mute,
   pan (tik op kanaalnaam), aux-EQ (4 banden, gain + freq).
@@ -135,8 +153,8 @@ research/*.pcap        captures per scenario (nummers uit het testplan)
 - HTTPS (2026-12-09): eigen CA via openssl in data/tls (10 jaar, naambeperking tot lokale
   domeinen en privé-IP's), servercertificaat 397 dagen voor alle eigen adressen, vernieuwt
   zichzelf bij nieuw adres of 30 dagen voor het einde. HTTPS op 8443 naast HTTP op 8080;
-  /setup legt installatie uit (iOS .mobileconfig, Android .crt). Nog niet op een echte
-  iPhone/Android getest.
+  /setup legt installatie uit (iOS .mobileconfig, Android .crt). Werkt op de telefoon van
+  de gebruiker (2026-12-09).
 
 ## Fase 1 (bridge, gebouwd)
 Bridge-daemon in Node.js:

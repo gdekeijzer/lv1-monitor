@@ -8,8 +8,12 @@ import type { ChannelRef } from '../protocol/messages.ts';
 import type { Lv1Status } from '../protocol/lv1-client.ts';
 import type { ChannelState, EqBandState, MixSnapshot } from '../protocol/mix-state.ts';
 import type { GroupDef } from './groups.ts';
+import type { AuxHealth } from './aux-pool.ts';
+import type { LogEntry } from './log-buffer.ts';
 
 export const PROTOCOL_VERSION = 1;
+/** Versie van de bridge (los van het berichtprotocol), zichtbaar in de admin en via mDNS. */
+export const BRIDGE_VERSION = '0.3.0';
 
 type Req = { req?: string | number };
 
@@ -31,7 +35,17 @@ export type ClientMessage = Req &
     | { type: 'setMaster'; aux: number; gain?: number; muted?: boolean }
     | { type: 'setEq'; aux: number; band: number; freq?: number; gain?: number }
     /** Alleen engineer. */
-    | { type: 'defineGroup'; aux: number; group: { id?: string; name: string; members: ChannelRef[] } }
+    | { type: 'defineGroup'; aux: number; group: { id?: string; name: string; members: ChannelRef[]; color?: string } }
+    /** Alleen engineer: volgorde van de groepen van een aux. */
+    | { type: 'reorderGroups'; aux: number; ids: string[] }
+    /** Alleen engineer: groep kopiëren naar een andere aux. */
+    | { type: 'copyGroup'; aux: number; id: string; toAux: number }
+    /** Alleen engineer: weergavenaam en kleur van een monitormix (null = terug naar die van de console). */
+    | { type: 'setAuxLabel'; aux: number; name?: string | null; color?: string | null }
+    /** Alleen engineer: kleur van een kanaal (geldt voor alle mixen). */
+    | { type: 'setChannelColor'; ch: ChannelRef; color: string | null }
+    /** Alleen engineer: bridge-status en live log volgen. */
+    | { type: 'watchBridge' }
     | { type: 'deleteGroup'; aux: number; id: string }
     /** Alleen engineer: lijst van apparaten opvragen en daarna wijzigingen blijven ontvangen. */
     | { type: 'listDevices' }
@@ -65,7 +79,22 @@ export interface ConsoleInfo {
   status: Lv1Status;
   version?: string;
   scene?: string;
-  auxes: { index: number; name: string }[];
+  /** `name` is de weergavenaam (alias van de engineer, anders die van de console). */
+  auxes: { index: number; name: string; consoleName: string; color?: string }[];
+}
+
+export interface BridgeStatus {
+  name: string;
+  version: string;
+  uptimeSec: number;
+  httpPort?: number;
+  httpsPort?: number;
+  pinRequired: boolean;
+  clients: number;
+  /** IPv4-adressen van de bridge-computer (voor de link/QR naar de monitor-app). */
+  addresses: string[];
+  lv1: { host: string; port?: number; status: Lv1Status; version?: string; scene?: string };
+  auxes: AuxHealth[];
 }
 
 export interface DeviceInfo {
@@ -111,6 +140,12 @@ export type ServerMessage =
   /** `dirty`: groepen of koppelingen wijken af van de actieve show. */
   | { type: 'shows'; shows: ShowInfo[]; active: string | null; dirty: boolean }
   | { type: 'profiles'; profiles: ProfileInfo[] }
+  /** Kanaalkleuren ("type:index" → kleur), voor iedereen. */
+  | { type: 'labels'; channels: { [key: string]: { color?: string } } }
+  | { type: 'bridgeStatus'; status: BridgeStatus }
+  /** Na watchBridge: de laatste logregels; daarna losse `log`-berichten. */
+  | { type: 'logs'; entries: LogEntry[] }
+  | { type: 'log'; entry: LogEntry }
   /** Mededeling voor de gebruiker (geen fout). */
   | { type: 'notice'; message: string }
   | { type: 'console'; console: ConsoleInfo }

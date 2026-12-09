@@ -18,7 +18,10 @@ import { DeviceStore } from './device-store.ts';
 import { ShowStore, type Show } from './show-store.ts';
 import { ProfileStore, type ProfileMix } from './profile-store.ts';
 import { mobileconfig, type TlsMaterial } from './tls.ts';
+import { networkInterfaces } from 'node:os';
 import { setupPage } from './setup-page.ts';
+import { COLOR, LabelStore } from './label-store.ts';
+import type { LogBuffer, LogEntry } from './log-buffer.ts';
 import {
   PROTOCOL_VERSION,
   type ClientMessage,
@@ -28,6 +31,8 @@ import {
   type Role,
   type ShowInfo,
   type ProfileInfo,
+  type BridgeStatus,
+  BRIDGE_VERSION,
   type ServerMessage,
 } from './api.ts';
 
@@ -45,6 +50,14 @@ export interface BridgeServerOptions {
   /** Na een eigen wijziging krijgt een client de terugmelding van dat kanaal zo lang niet. */
   echoHoldMs?: number;
   groupIdleMs?: number;
+  /** Weergavenamen en kleuren (admin); zonder deze optie alleen in het geheugen. */
+  labels?: LabelStore;
+  /** Logbuffer voor de live log in de admin. */
+  logs?: LogBuffer;
+  /** Naam van deze bridge (admin, mDNS). */
+  bridgeName?: string;
+  /** Adres van de LV1, voor de status. */
+  lv1Host?: string;
   /** HTTPS + wss naast HTTP (zie tls.ts). Zonder deze optie alleen HTTP. */
   tls?: Pick<TlsMaterial, 'key' | 'cert' | 'caDer' | 'caPem' | 'caName'>;
   /** Poort voor HTTPS (standaard 8443; 0 = vrije poort). */
@@ -68,6 +81,7 @@ interface Session {
   watchDevices: boolean;
   watchShows: boolean;
   watchProfiles: boolean;
+  watchBridge: boolean;
   subs: Set<number>;
   /** `${aux}|${param}|${kanaal}` → tijdstip van de laatste eigen wijziging. */
   recentSets: Map<string, number>;
@@ -111,6 +125,11 @@ export class BridgeServer {
   private readonly devices: DeviceStore;
   private readonly shows: ShowStore;
   private readonly profiles: ProfileStore;
+  private readonly labels: LabelStore;
+  private statusTimer?: ReturnType<typeof setInterval>;
+  private readonly onLogEntry = (e: LogEntry) => {
+    for (const s of this.sessions) if (s.watchBridge && s.role === 'engineer') this.send(s, { type: 'log', entry: e });
+  };
   /** Lopende profieltoepassing per aux (gedoseerd versturen). */
   private readonly applying = new Map<number, ReturnType<typeof setTimeout>>();
 
@@ -121,6 +140,8 @@ export class BridgeServer {
     this.devices = opts.devices ?? new DeviceStore();
     this.shows = opts.shows ?? new ShowStore();
     this.profiles = opts.profiles ?? new ProfileStore();
+    this.labels = opts.labels ?? new LabelStore();
+    opts.logs?.on('entry', this.onLogEntry);
     this.http = http.createServer((req, res) => this.onHttp(req, res));
     if (opts.tls) this.https = https.createServer({ key: opts.tls.key, cert: opts.tls.cert }, (req, res) => this.onHttp(req, res));
     this.wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 });
@@ -180,6 +201,8 @@ export class BridgeServer {
   async close(): Promise<void> {
     for (const m of this.movers.values()) m.dispose();
     for (const t of this.applying.values()) clearTimeout(t);
+    clearInterval(this.statusTimer);
+    this.opts.logs?.off('entry', this.onLogEntry);
     this.devices.flush();
     for (const ws of this.wss.clients) ws.terminate();
     await new Promise<void>((r) => this.wss.close(() => r()));
@@ -191,6 +214,11 @@ export class BridgeServer {
         return closed;
       }),
     );
+  }
+
+  /** Map met de web-apps, als die bestaat. */
+  get webRoot(): string | undefined {
+    return this.opts.webRoot;
   }
 
   // ---------------------------------------------------------------- HTTP
@@ -205,6 +233,10 @@ export class BridgeServer {
           ok,
           uptimeSec: Math.round((Date.now() - this.started) / 1000),
           clients: this.sessions.size,
+      addresses: Object.values(networkInterfaces())
+        .flat()
+        .filter((x) => x && x.family === 'IPv4' && !x.internal)
+        .map((x) => x!.address),
           console: this.consoleInfo(),
           auxes,
         }),
@@ -268,7 +300,8 @@ export class BridgeServer {
     try {
       if ((await stat(file)).isDirectory()) file = join(file, 'index.html');
     } catch {
-      file = extname(path) ? '' : join(base, 'index.html');
+      // App-routes: /admin/… hoort bij de admin, de rest bij de monitor-app.
+      file = extname(path) ? '' : path === '/admin' || path.startsWith('/admin/') ? join(base, 'admin', 'index.html') : join(base, 'index.html');
     }
     try {
       if (!file) throw new Error('niet gevonden');
@@ -295,6 +328,7 @@ export class BridgeServer {
       watchDevices: false,
       watchShows: false,
       watchProfiles: false,
+      watchBridge: false,
       subs: new Set(),
       recentSets: new Map(),
     };
@@ -307,6 +341,7 @@ export class BridgeServer {
       pinRequired,
       httpsPort: this.httpsPort,
     });
+    this.send(session, { type: 'labels', channels: this.labels.get().channels });
     ws.on('message', (data, isBinary) => {
       let msg: ClientMessage | undefined;
       try {
@@ -403,9 +438,10 @@ export class BridgeServer {
         if (typeof g.name !== 'string' || !g.name.trim()) throw new BadRequest('groep heeft een naam nodig');
         if (!Array.isArray(g.members)) throw new BadRequest('members moet een lijst zijn');
         if (g.id !== undefined && (typeof g.id !== 'string' || !g.id)) throw new BadRequest('id moet een tekst zijn');
+        if (g.color !== undefined && (typeof g.color !== 'string' || !COLOR.test(g.color))) throw new BadRequest('kleur moet #rrggbb zijn');
         const members = dedupe(g.members.map(channel));
         if (g.id) this.movers.get(aux)?.forget(g.id);
-        this.store.upsert(aux, { id: g.id, name: g.name.trim(), members });
+        this.store.upsert(aux, { id: g.id, name: cleanName(g.name) ?? g.name.trim(), members, color: g.color });
         this.toSubscribers(aux, { type: 'groups', aux, groups: this.groupStates(aux) });
         this.showsChanged();
         return;
@@ -483,6 +519,56 @@ export class BridgeServer {
         this.showsChanged();
         return;
       }
+      case 'reorderGroups': {
+        this.requireEngineer(s);
+        const aux = auxIndex(m.aux);
+        if (!Array.isArray(m.ids)) throw new BadRequest('ids moet een lijst zijn');
+        this.store.reorder(aux, m.ids.map(String));
+        this.toSubscribers(aux, { type: 'groups', aux, groups: this.groupStates(aux) });
+        this.showsChanged();
+        return;
+      }
+      case 'copyGroup': {
+        this.requireEngineer(s);
+        const aux = auxIndex(m.aux);
+        const to = auxIndex(m.toAux);
+        const g = this.group(aux, m.id);
+        // Bestaat er op de doel-aux al een groep met die naam, dan vervangen we die.
+        const same = this.store.list(to).find((x) => x.name.toLowerCase() === g.name.toLowerCase());
+        this.store.upsert(to, { id: same?.id, name: g.name, members: g.members, color: g.color });
+        this.toSubscribers(to, { type: 'groups', aux: to, groups: this.groupStates(to) });
+        this.showsChanged();
+        return;
+      }
+      case 'setAuxLabel': {
+        this.requireEngineer(s);
+        const aux = auxIndex(m.aux);
+        const patch: { name?: string | null; color?: string | null } = {};
+        if (m.name !== undefined) patch.name = m.name === null ? null : (cleanName(m.name) ?? null);
+        if (m.color !== undefined) {
+          if (m.color !== null && (typeof m.color !== 'string' || !COLOR.test(m.color))) throw new BadRequest('kleur moet #rrggbb zijn');
+          patch.color = m.color;
+        }
+        this.labels.setAux(aux, patch);
+        this.broadcast({ type: 'console', console: this.consoleInfo() });
+        return;
+      }
+      case 'setChannelColor': {
+        this.requireEngineer(s);
+        const ch = channel(m.ch);
+        if (m.color !== null && (typeof m.color !== 'string' || !COLOR.test(m.color))) throw new BadRequest('kleur moet #rrggbb zijn');
+        this.labels.setChannel(channelKey(ch), m.color);
+        this.broadcast({ type: 'labels', channels: this.labels.get().channels });
+        return;
+      }
+      case 'watchBridge': {
+        this.requireEngineer(s);
+        s.watchBridge = true;
+        this.send(s, { type: 'bridgeStatus', status: this.bridgeStatus() });
+        this.send(s, { type: 'logs', entries: this.opts.logs?.recent(300) ?? [] });
+        this.statusTimer ??= setInterval(() => this.pushBridgeStatus(), 2000);
+        return;
+      }
       case 'listProfiles': {
         this.requireEngineer(s);
         s.watchProfiles = true;
@@ -497,7 +583,8 @@ export class BridgeServer {
         if (m.id === undefined && !name) throw new BadRequest('een nieuw profiel heeft een naam nodig');
         const st = client.state;
         const mix: ProfileMix = {
-          sends: [...st.channels.values()].map((c) => ({ type: c.type, index: c.index, name: c.name, gain: c.gain, on: c.on, pan: c.pan })),
+          // Alleen echte bronnen; aux-naar-aux (type 25) hoort niet in een profiel.
+          sends: [...st.channels.values()].filter((c) => c.type <= 2).map((c) => ({ type: c.type, index: c.index, name: c.name, gain: c.gain, on: c.on, pan: c.pan })),
           master: { gain: st.master.db, muted: st.master.muted },
           eq: [...st.eq].map(([band, b]) => ({ band, freq: b.freq, gain: b.gain })),
         };
@@ -654,6 +741,38 @@ export class BridgeServer {
       else this.applying.delete(aux);
     };
     step();
+  }
+
+  // ---------------------------------------------------------------- bridge-status
+
+  bridgeStatus(): BridgeStatus {
+    const p = this.pool.get(this.pool.primaryAux);
+    return {
+      name: this.opts.bridgeName ?? 'LV1 Monitor',
+      version: BRIDGE_VERSION,
+      uptimeSec: Math.round((Date.now() - this.started) / 1000),
+      httpPort: (this.http.address() as AddressInfo | null)?.port,
+      httpsPort: this.httpsPort,
+      pinRequired: !!this.opts.engineerPin,
+      clients: this.sessions.size,
+      addresses: Object.values(networkInterfaces())
+        .flat()
+        .filter((x) => x && x.family === 'IPv4' && !x.internal)
+        .map((x) => x!.address),
+      lv1: { host: this.opts.lv1Host ?? '', port: p?.currentPort, status: p?.status ?? 'idle', version: p?.state.version, scene: p?.state.sceneName },
+      auxes: this.pool.health(),
+    };
+  }
+
+  private pushBridgeStatus() {
+    const watchers = [...this.sessions].filter((s) => s.watchBridge && s.role === 'engineer');
+    if (!watchers.length) {
+      clearInterval(this.statusTimer);
+      this.statusTimer = undefined;
+      return;
+    }
+    const status = this.bridgeStatus();
+    for (const s of watchers) this.send(s, { type: 'bridgeStatus', status });
   }
 
   private profilesMessage(): ServerMessage {
@@ -813,7 +932,12 @@ export class BridgeServer {
       status: p?.status ?? 'idle',
       version: st?.version,
       scene: st?.sceneName,
-      auxes: (st?.tracks ?? []).filter((t) => t.type === TRACK_TYPE_AUX).map((t) => ({ index: t.index, name: t.name })),
+      auxes: (st?.tracks ?? [])
+        .filter((t) => t.type === TRACK_TYPE_AUX)
+        .map((t) => {
+          const l = this.labels.aux(t.index);
+          return { index: t.index, name: l.name ?? t.name, consoleName: t.name, ...(l.color ? { color: l.color } : {}) };
+        }),
     };
   }
 

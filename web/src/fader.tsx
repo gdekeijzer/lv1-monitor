@@ -52,29 +52,61 @@ interface FaderProps {
   disabled?: boolean;
   /** Afgeronde dB-waarde om op te tonen (bijv. groepspositie zonder −∞). */
   format?: (db: number) => string;
+  /** Kleur van de knoplijn (kanaal- of groepskleur). */
+  color?: string;
 }
 
-export function Fader({ value, onChange, label, size = 'small', disabled, format = fmtDb }: FaderProps) {
+/** Schaalstreepjes; de kleine fader toont minder getallen. */
+const SCALE_LARGE = [10, 5, 0, -5, -10, -20, -30, -40, -60, -144];
+const SCALE_SMALL = [10, 0, -10, -30, -144];
+const scaleLabel = (db: number) => (db <= -144 ? '∞' : db > 0 ? `+${db}` : String(db));
+
+/** Fijn regelen: even stil vasthouden voor je schuift, dan gaat de fader 4× zo langzaam. */
+const FINE_HOLD_MS = 350;
+const FINE_FACTOR = 0.25;
+
+export function Fader({ value, onChange, label, size = 'small', disabled, format = fmtDb, color }: FaderProps) {
   const track = useRef<HTMLDivElement>(null);
-  const drag = useRef<{ startY: number; startPos: number; id: number } | null>(null);
+  const drag = useRef<{ startY: number; startPos: number; id: number; moved: boolean; fine: boolean; timer?: ReturnType<typeof setTimeout> } | null>(
+    null,
+  );
   const lastTap = useRef(0);
   const [active, setActive] = useState(false);
+  const [fine, setFine] = useState(false);
   const pos = dbToPos(value);
+  const scale = size === 'large' ? SCALE_LARGE : SCALE_SMALL;
 
   const move = (e: PointerEvent, final: boolean) => {
     const d = drag.current;
     const el = track.current;
     if (!d || !el || e.pointerId !== d.id) return;
+    const dy = d.startY - e.clientY;
+    if (!d.moved && Math.abs(dy) < 3 && !final) return;
+    if (!d.moved) {
+      d.moved = true;
+      clearTimeout(d.timer);
+    }
     const h = el.getBoundingClientRect().height;
-    const p = Math.min(1, Math.max(0, d.startPos + (d.startY - e.clientY) / h));
-    onChange(posToDb(p), final);
+    const factor = d.fine || e.altKey || e.shiftKey ? FINE_FACTOR : 1;
+    const p = Math.min(1, Math.max(0, d.startPos + (dy * factor) / h));
+    if (d.moved) onChange(posToDb(p), final);
+  };
+  const end = (e: PointerEvent) => {
+    move(e, true);
+    clearTimeout(drag.current?.timer);
+    drag.current = null;
+    setActive(false);
+    setFine(false);
   };
 
   return (
-    <div class={`fader fader-${size}${active ? ' active' : ''}${disabled ? ' disabled' : ''}`}>
-      <div class="fader-value">{format(value)}</div>
+    <div
+      class={`fader fader-${size}${active ? ' active' : ''}${fine ? ' fine' : ''}${disabled ? ' disabled' : ''}`}
+      style={color ? { '--cap-line': color } : undefined}
+    >
+      <div class="fader-readout">{format(value)}</div>
       <div
-        class="fader-track"
+        class="fader-body"
         ref={track}
         onPointerDown={(e) => {
           if (disabled) return;
@@ -86,24 +118,31 @@ export function Fader({ value, onChange, label, size = 'small', disabled, format
           }
           lastTap.current = now;
           (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-          drag.current = { startY: e.clientY, startPos: pos, id: e.pointerId };
+          const d = { startY: e.clientY, startPos: pos, id: e.pointerId, moved: false, fine: false } as NonNullable<typeof drag.current>;
+          d.timer = setTimeout(() => {
+            if (drag.current === d && !d.moved) {
+              d.fine = true;
+              setFine(true);
+            }
+          }, FINE_HOLD_MS);
+          drag.current = d;
           setActive(true);
         }}
         onPointerMove={(e) => move(e, false)}
-        onPointerUp={(e) => {
-          move(e, true);
-          drag.current = null;
-          setActive(false);
-        }}
-        onPointerCancel={(e) => {
-          move(e, true);
-          drag.current = null;
-          setActive(false);
-        }}
+        onPointerUp={end}
+        onPointerCancel={end}
       >
-        <div class="fader-unity" style={{ bottom: `${dbToPos(0) * 100}%` }} />
-        <div class="fader-fill" style={{ height: `${pos * 100}%` }} />
-        <div class="fader-cap" style={{ bottom: `${pos * 100}%` }} />
+        <div class="fader-scale" aria-hidden="true">
+          {scale.map((db) => (
+            <span key={db} class={`tick${db === 0 ? ' unity' : ''}`} style={{ bottom: `${dbToPos(db) * 100}%` }}>
+              {scaleLabel(db)}
+            </span>
+          ))}
+        </div>
+        <div class="fader-slot" />
+        <div class="fader-cap" style={{ bottom: `${pos * 100}%` }}>
+          <span class="cap-line" />
+        </div>
       </div>
       {label !== undefined && <div class="fader-label">{label}</div>}
     </div>
@@ -187,11 +226,12 @@ export const fmtPan = (p: number) => {
 
 export const fmtHz = (hz: number) => (hz >= 1000 ? `${(hz / 1000).toFixed(hz >= 10000 ? 1 : 2)} kHz` : `${Math.round(hz)} Hz`);
 
-/** Kleine niveaubalk (alleen lezen), voor kanalen in een groep. */
-export function Meter({ value }: { value: number }) {
+/** Kleine niveaubalk (alleen lezen): de send-stand van een kanaal in een groep. */
+export function Meter({ value, color }: { value: number; color?: string }) {
   return (
-    <div class="meter">
+    <div class="meter" style={color ? { '--meter': color } : undefined}>
       <div class="meter-fill" style={{ width: `${dbToPos(value) * 100}%` }} />
+      <div class="meter-unity" style={{ left: `${dbToPos(0) * 100}%` }} />
     </div>
   );
 }

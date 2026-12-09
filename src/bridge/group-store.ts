@@ -32,7 +32,12 @@ export class GroupStore {
 
   /** Nieuw of bijgewerkt; zonder id krijgt de groep er een. */
   upsert(aux: number, def: Omit<GroupDef, 'id'> & { id?: string }): GroupDef {
-    const g: GroupDef = { id: def.id ?? randomUUID(), name: def.name, members: def.members.map((m) => ({ type: m.type, index: m.index })) };
+    const g: GroupDef = {
+      id: def.id ?? randomUUID(),
+      name: def.name,
+      members: def.members.map((m) => ({ type: m.type, index: m.index })),
+      ...(def.color ? { color: def.color } : {}),
+    };
     const list = this.list(aux).filter((x) => x.id !== g.id);
     const old = this.list(aux).findIndex((x) => x.id === g.id);
     if (old >= 0) list.splice(old, 0, g);
@@ -51,9 +56,23 @@ export class GroupStore {
     return true;
   }
 
+  /** Volgorde aanpassen; onbekende id's worden genegeerd, ontbrekende komen achteraan. */
+  reorder(aux: number, ids: string[]): void {
+    const list = this.list(aux);
+    const pos = new Map(ids.map((id, i) => [id, i]));
+    const sorted = [...list].sort((a, b) => (pos.get(a.id) ?? Infinity) - (pos.get(b.id) ?? Infinity));
+    this.groups.set(aux, sorted);
+    this.save();
+  }
+
   /** Groepen van één aux vervangen (profiel toepassen); elke groep krijgt een nieuw id. */
   setAux(aux: number, defs: Omit<GroupDef, 'id'>[]): GroupDef[] {
-    const list = defs.map((d) => ({ id: randomUUID(), name: d.name, members: d.members.map((m) => ({ type: m.type, index: m.index })) }));
+    const list = defs.map((d) => ({
+      id: randomUUID(),
+      name: d.name,
+      members: d.members.map((m) => ({ type: m.type, index: m.index })),
+      ...(d.color ? { color: d.color } : {}),
+    }));
     if (list.length) this.groups.set(aux, list);
     else this.groups.delete(aux);
     this.save();

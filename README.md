@@ -3,7 +3,33 @@
 Persoonlijke monitormix voor Waves eMotion LV1. Zie [CLAUDE.md](CLAUDE.md) voor achtergrond,
 besluiten en het (reverse-engineerde) protocol.
 
-## Bridge (fase 1)
+Drie onderdelen:
+- **Bridge**: de enige die met de LV1 praat (Node.js).
+- **Admin**: voor de engineer; mixen, groepen, kleuren, shows, profielen, telefoons, bridge-status.
+- **Monitor-app**: voor de artiest; groep kiezen, dan het volume.
+
+Bridge en admin zitten samen in de **desktop-app**; de admin is ook in de browser te openen
+op `http://<bridge>:8080/admin`. De monitor-app staat op `http://<bridge>:8080/`.
+
+## Desktop-app (Bridge + Admin)
+
+```bash
+npm run desktop     # bouwt de web-apps en het Electron-hoofdproces, en start de app
+```
+
+Het startscherm heeft twee kanten:
+- **Bridge op deze computer**: LV1-adres (met "Test" om de LV1 te zoeken), HTTP- en HTTPS-poort,
+  pincode en naam op het netwerk. Na "Bridge starten" zie je welke LV1 gevonden is, de
+  verbindingen en de live log; "Admin openen" opent de admin in hetzelfde venster.
+- **Verbinden met een bridge**: bridges op het netwerk verschijnen vanzelf (Bonjour,
+  `_lv1monitor._tcp`), of vul een adres in. Zo bedien je een bridge op een andere computer.
+
+Menu Bridge → Startscherm (⌘0) brengt je terug; het venster sluiten stopt de bridge.
+Instellingen staan in de app-map (`settings.json`); tijdens ontwikkelen gebruikt de app de
+`data/`-map van de repo, net als de opdrachtregel. Een installeerbaar pakket (ondertekend
+.app/.dmg) is er nog niet.
+
+## Bridge
 
 Node.js ≥ 22.18, TypeScript zonder buildstap.
 
@@ -13,17 +39,37 @@ npm test            # unit-tests op de captures in research/ + nep-LV1
 npm run typecheck
 ```
 
-### App (PWA)
+### Web-apps
 
 ```bash
-npm run web:build          # bouwt web/dist; de bridge serveert die op http://<bridge>:8080/
+npm run web:build          # bouwt web/dist: monitor-app op /, admin op /admin
 npm run web:dev            # Vite-devserver met hot reload; zet de bridge apart aan op :8080
 ```
 
-Muzikant: kies je mix, dan een groep, dan het volume (zoals een DP48/Aviom). "Kanalen" geeft
-losse faders (tik op een kanaalnaam voor de pan), "Master" het aux-niveau en mute, "EQ" de vier
-banden van de aux-EQ (gain en frequentie). Engineer (`#/engineer`): groepen per mix maken en
-bewerken, en telefoons aan een mix koppelen; vraagt een pincode als de bridge er een heeft.
+Monitor-app (artiest): kies je mix, dan een groep, dan het volume (zoals een DP48/Aviom).
+"Kanalen" geeft losse kanaalstrips (tik op de naam of het panlampje voor de pan), "Master" het
+aux-niveau en mute, "EQ" de vier banden van de aux-EQ (gain en frequentie). De oude link
+`#/engineer` gaat naar de admin.
+
+Faders: schaal in dB, 0 dB gemarkeerd. Slepen is relatief (geen sprong bij aanraken), dubbeltik
+zet op 0 dB. Even stil vasthouden voor je schuift (of Shift/Alt op een computer) geeft fijn
+regelen: 4× zo langzaam ("FINE" in het venstertje).
+
+Admin (engineer, `/admin`): bovenaan alle monitormixen als knoppen; tik om te wisselen, tik op
+de actieve mix (of dubbelklik) voor naam en kleur. De laatste vier mixen blijven verbonden,
+dus terugschakelen is direct. Tabbladen:
+- **Mix**: de console van die mix, met kanaalstrips per type, de app-groepen als faders,
+  master, mute en EQ. Tik op een kanaalnaam voor pan en kanaalkleur.
+- **Groepen**: lijst links (volgorde met ▲▼), editor rechts met naam, kleur en kanalen als
+  knoppen. Ook "Kopiëren naar" een andere mix en verwijderen.
+- **Shows**, **Profielen**, **Telefoons**: zie hieronder.
+- **Bridge**: LV1-adres en -versie, verbindingen per mix, QR-code naar de monitor-app en de
+  live log met filter.
+
+Namen en kleuren: de console levert (voor zover nu bekend) geen kleuren en laat zich via dit
+protocol niet hernoemen. Daarom kiest de engineer ze in de admin; de bridge bewaart ze in
+`data/labels.json`. Een mixnaam is een alias: de console houdt haar eigen naam, de admin toont
+die erbij. Kanaalkleuren gelden voor alle mixen.
 
 Met een pincode zit elke telefoon vast aan de eerste mix die hij kiest, zodat niemand per
 ongeluk andermans mix verstelt. Alleen de engineer kan een telefoon losmaken, aan een andere
@@ -48,7 +94,8 @@ node src/bridge/main.ts --lv1 192.168.8.214            # poort zoekt hij zelf
 ```
 
 Opties: `--lv1-port N`, `--listen 8080`, `--data ./data` (groepen), `--primary-aux 0`, `--rate 25`,
-`--web <map>` (standaard web/dist als die bestaat), `--engineer-pin 1234` (of `LV1_ENGINEER_PIN`).
+`--web <map>` (standaard web/dist als die bestaat), `--engineer-pin 1234` (of `LV1_ENGINEER_PIN`),
+`--name "FOH-bridge"` (naam op het netwerk; `--no-mdns` om niet bekend te maken). Alle opties: `--help`.
 Zonder pincode is iedereen op het netwerk engineer; de bridge waarschuwt daarvoor bij het starten.
 
 HTTPS: de bridge luistert ook op `--https-port 8443` (uitzetten met `--no-https`). Bij de eerste
@@ -81,11 +128,15 @@ WebSocket op `ws://<bridge>:8080/ws`, JSON. Volledige berichtdefinities in
 | `{"type":"saveShow","name":"Zaterdag"}` | engineer: nieuwe show; met `id` overschrijven. `loadShow`, `deleteShow` met `id` |
 | `{"type":"saveProfile","aux":0,"name":"Jan"}` | engineer: groepen + mix van aux 0 als profiel; `listProfiles`, `deleteProfile` |
 | `{"type":"applyProfile","aux":1,"id":"…"}` | engineer: profiel op aux 1 zetten (schrijft naar de console); antwoord `notice` |
+| `{"type":"setAuxLabel","aux":1,"name":"Zang","color":"#d6409f"}` | engineer: weergavenaam/kleur van een mix (`null` = terug naar de console) |
+| `{"type":"setChannelColor","ch":{"type":0,"index":3},"color":"#46a758"}` | engineer: kanaalkleur (`null` = standaard); iedereen krijgt `labels` |
+| `{"type":"reorderGroups","aux":0,"ids":["…"]}` | engineer: volgorde van de groepen; `copyGroup` met `id` en `toAux` |
+| `{"type":"watchBridge"}` | engineer: `bridgeStatus` elke 2 s, `logs` en daarna losse `log`-regels |
 
 Groepen en apparaten beheren mag alleen een engineer. Met een pincode mag een muzikant alleen
 `subscribe` op de aux van zijn apparaat (een los apparaat raakt vast aan de eerste die het kiest).
 
-De bridge stuurt `hello` (met `role` en `pinRequired`), `role`, `device`, `devices`, `shows`, `profiles`, `notice`, `console`, `state`, `status`, `send`, `channels`, `master`, `eq`,
+De bridge stuurt `hello` (met `role` en `pinRequired`), `role`, `device`, `devices`, `shows`, `profiles`, `notice`, `labels`, `bridgeStatus`, `logs`, `log`, `console`, `state`, `status`, `send`, `channels`, `master`, `eq`,
 `groups`, `group`, en `ack`/`error` als het verzoek een `req` had. Je eigen wijzigingen krijg
 je 500 ms niet als terugmelding, zodat een fader onder je vinger niet terugspringt. Kanalen die
 een groepsbeweging meeneemt krijg je wél terug.

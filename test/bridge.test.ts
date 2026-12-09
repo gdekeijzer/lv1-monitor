@@ -5,7 +5,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { WebSocket } from 'ws';
 import { AuxPool } from '../src/bridge/aux-pool.ts';
-import { BridgeServer } from '../src/bridge/server.ts';
+import { BridgeServer, type BridgeServerOptions } from '../src/bridge/server.ts';
+import { LabelStore } from '../src/bridge/label-store.ts';
+import { LogBuffer } from '../src/bridge/log-buffer.ts';
 import { GroupStore } from '../src/bridge/group-store.ts';
 import { DeviceStore } from '../src/bridge/device-store.ts';
 import { ShowStore } from '../src/bridge/show-store.ts';
@@ -58,7 +60,14 @@ class Ws {
   }
 }
 
-async function setup(t: import('node:test').TestContext, storeFile?: string, engineerPin?: string, deviceFile?: string, showFile?: string) {
+async function setup(
+  t: import('node:test').TestContext,
+  storeFile?: string,
+  engineerPin?: string,
+  deviceFile?: string,
+  showFile?: string,
+  extra: Partial<BridgeServerOptions> = {},
+) {
   const fake = new FakeLv1();
   const lv1Port = await fake.listen();
   const pool = new AuxPool({
@@ -66,7 +75,7 @@ async function setup(t: import('node:test').TestContext, storeFile?: string, eng
     idleCloseMs: 100,
   });
   const devices = new DeviceStore(deviceFile);
-  const server = new BridgeServer({ pool, store: new GroupStore(storeFile), devices, shows: new ShowStore(showFile), host: '127.0.0.1', port: 0, groupIdleMs: 100, engineerPin });
+  const server = new BridgeServer({ pool, store: new GroupStore(storeFile), devices, shows: new ShowStore(showFile), host: '127.0.0.1', port: 0, groupIdleMs: 100, engineerPin, ...extra });
   const port = await server.listen();
   pool.start();
   const clients: Ws[] = [];
@@ -101,7 +110,7 @@ test('hello en console met de auxlijst', async (t) => {
   const cons = await c.next('console', (m) => m.console.status === 'ready');
   assert.equal(cons.console.version, 'v.17.6.26.456');
   assert.equal(cons.console.auxes.length, 16);
-  assert.deepEqual(cons.console.auxes[1], { index: 1, name: 'VOX' });
+  assert.deepEqual(cons.console.auxes[1], { index: 1, name: 'VOX', consoleName: 'VOX' });
 });
 
 test('abonneren opent een eigen LV1-verbinding per aux', async (t) => {
@@ -454,4 +463,106 @@ test('profiel: groepen + mixstand van aux 0 op aux 1 zetten', async (t) => {
 
   await e.request({ type: 'deleteProfile', id: jan.id });
   await e.next('profiles', (x) => x.profiles.length === 0);
+});
+
+test('mixnaam en -kleur: alias in de apps, consolenaam blijft zichtbaar', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'lv1-labels-'));
+  const file = join(dir, 'labels.json');
+  const { connect } = await setup(t, undefined, undefined, undefined, undefined, { labels: new LabelStore(file) });
+  const eng = await connect();
+  const other = await connect();
+  await subscribed(other, 0); // console is klaar
+  assert.equal((await eng.request({ type: 'setAuxLabel', aux: 1, name: '  Zang  Lead ', color: '#d6409f' })).type, 'ack');
+  const c = await other.next('console', (m) => m.console.auxes[1]?.name === 'Zang Lead');
+  assert.deepEqual(c.console.auxes[1], { index: 1, name: 'Zang Lead', consoleName: 'VOX', color: '#d6409f' });
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')).auxes['1'], { name: 'Zang Lead', color: '#d6409f' });
+  // null = terug naar de naam van de console; kleur blijft
+  await eng.request({ type: 'setAuxLabel', aux: 1, name: null });
+  const back = await other.next('console', (m) => m.console.auxes[1]?.name === 'VOX');
+  assert.equal(back.console.auxes[1]!.color, '#d6409f');
+  assert.equal((await eng.request({ type: 'setAuxLabel', aux: 1, color: 'rood' })).type, 'error');
+});
+
+test('kanaalkleur gaat naar iedereen en komt mee bij verbinden', async (t) => {
+  const { connect } = await setup(t);
+  const eng = await connect();
+  await eng.next('labels');
+  assert.equal((await eng.request({ type: 'setChannelColor', ch: { type: 0, index: 3 }, color: '#46a758' })).type, 'ack');
+  const late = await connect();
+  const l = await late.next('labels');
+  assert.deepEqual(l.channels, { '0:3': { color: '#46a758' } });
+  await eng.request({ type: 'setChannelColor', ch: { type: 0, index: 3 }, color: null });
+  await late.next('labels', (m) => Object.keys(m.channels).length === 0);
+});
+
+test('kleuren en namen zetten vraagt engineer', async (t) => {
+  const { connect } = await setup(t, undefined, '4321');
+  const c = await connect();
+  await c.next('hello');
+  const r = await c.request({ type: 'setChannelColor', ch: { type: 0, index: 0 }, color: '#46a758' });
+  assert.equal(r.type, 'error');
+  assert.equal((await c.request({ type: 'setAuxLabel', aux: 0, name: 'x' })).type, 'error');
+  assert.equal((await c.request({ type: 'watchBridge' })).type, 'error');
+});
+
+test('groepen: kleur, volgorde en kopiëren naar een andere aux', async (t) => {
+  const { connect } = await setup(t);
+  const c = await connect();
+  await subscribed(c, 0);
+  await subscribed(c, 2);
+  const mk = (name: string, color?: string) =>
+    c.request({ type: 'defineGroup', aux: 0, group: { name, members: [{ type: 0, index: 0 }], ...(color ? { color } : {}) } });
+  await mk('Drums', '#e5484d');
+  await mk('Keys');
+  await mk('Vox');
+  const g = await c.next('groups', (m) => m.aux === 0 && m.groups.length === 3);
+  assert.equal(g.groups[0]!.color, '#e5484d');
+  assert.equal(g.groups[1]!.color, undefined);
+  const ids = g.groups.map((x) => x.id);
+  await c.request({ type: 'reorderGroups', aux: 0, ids: [ids[2], ids[0], ids[1]] });
+  const r = await c.next('groups', (m) => m.aux === 0 && m.groups[0]?.name === 'Vox');
+  assert.deepEqual(r.groups.map((x) => x.name), ['Vox', 'Drums', 'Keys']);
+  // kopiëren; nog een keer kopiëren vervangt (zelfde naam), geen dubbele
+  await c.request({ type: 'copyGroup', aux: 0, id: ids[0], toAux: 2 });
+  await c.request({ type: 'copyGroup', aux: 0, id: ids[0], toAux: 2 });
+  const to = await c.next('groups', (m) => m.aux === 2 && m.groups.length === 1);
+  assert.equal(to.groups[0]!.name, 'Drums');
+  assert.equal(to.groups[0]!.color, '#e5484d');
+  assert.notEqual(to.groups[0]!.id, ids[0]);
+  assert.equal((await c.request({ type: 'defineGroup', aux: 0, group: { name: 'x', members: [], color: 'blauw' } })).type, 'error');
+});
+
+test('bridge-status en live log voor de admin', async (t) => {
+  const logs = new LogBuffer();
+  const { connect } = await setup(t, undefined, undefined, undefined, undefined, { logs, bridgeName: 'Testbridge', lv1Host: '127.0.0.1' });
+  const c = await connect();
+  await subscribed(c, 0);
+  logs.add('eerste regel');
+  c.send({ type: 'watchBridge' });
+  const st = await c.next('bridgeStatus');
+  assert.equal(st.status.name, 'Testbridge');
+  assert.equal(st.status.lv1.status, 'ready');
+  assert.equal(st.status.lv1.host, '127.0.0.1');
+  assert.equal(st.status.clients, 1);
+  assert.ok(st.status.auxes.some((a) => a.aux === 0 && a.status === 'ready'));
+  const l = await c.next('logs');
+  assert.deepEqual(l.entries.map((e) => e.line), ['eerste regel']);
+  logs.add('let op: iets');
+  const live = await c.next('log');
+  assert.equal(live.entry.line, 'let op: iets');
+  assert.equal(live.entry.level, 'warn');
+});
+
+test('/admin geeft de admin-app, / de monitor-app', async (t) => {
+  const { mkdirSync, writeFileSync } = await import('node:fs');
+  const web = mkdtempSync(join(tmpdir(), 'lv1-web-'));
+  mkdirSync(join(web, 'admin'));
+  writeFileSync(join(web, 'index.html'), 'MONITOR');
+  writeFileSync(join(web, 'admin', 'index.html'), 'ADMIN');
+  const { port } = await setup(t, undefined, undefined, undefined, undefined, { webRoot: web });
+  const get = async (p: string) => (await fetch(`http://127.0.0.1:${port}${p}`)).text();
+  assert.equal(await get('/'), 'MONITOR');
+  assert.equal(await get('/admin'), 'ADMIN');
+  assert.equal(await get('/admin/'), 'ADMIN');
+  assert.equal(await get('/iets'), 'MONITOR');
 });

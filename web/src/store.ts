@@ -3,14 +3,22 @@
  * daarna opnieuw op de gekozen aux. Eigen wijzigingen worden direct lokaal toegepast
  * (de bridge stuurt ze ons niet terug), faderbewegingen worden samengevoegd tot ~30/s.
  */
-import type { ConsoleInfo, DeviceInfo, GroupState, ProfileInfo, Role, ServerMessage, ShowInfo } from '../../src/bridge/api.ts';
+import type { BridgeStatus, ConsoleInfo, DeviceInfo, GroupState, ProfileInfo, Role, ServerMessage, ShowInfo } from '../../src/bridge/api.ts';
+import type { LogEntry } from '../../src/bridge/log-buffer.ts';
 import type { ChannelRef } from '../../src/protocol/messages.ts';
 import type { Lv1Status } from '../../src/protocol/lv1-client.ts';
 import type { ChannelState, EqBandState } from '../../src/protocol/mix-state.ts';
 
-export type { ChannelState, GroupState, ConsoleInfo, ChannelRef, DeviceInfo, ShowInfo, ProfileInfo };
+export type { ChannelState, GroupState, ConsoleInfo, ChannelRef, DeviceInfo, ShowInfo, ProfileInfo, BridgeStatus, LogEntry };
 
 export const chKey = (c: ChannelRef) => `${c.type}:${c.index}`;
+
+/**
+ * Alleen echte bronnen tonen: ingangen (0), LV1-groepsbussen (1) en FX-returns (2). De LV1 meldt
+ * bij aux N ook alle eerdere auxen als bron (type 25, aux-naar-aux); die horen niet in een
+ * persoonlijke mix en zouden andermans mix kunnen inmengen.
+ */
+const isSource = (c: ChannelRef) => c.type <= 2;
 
 export interface AppState {
   conn: 'connecting' | 'open' | 'closed';
@@ -36,6 +44,11 @@ export interface AppState {
   shows?: { list: ShowInfo[]; active: string | null; dirty: boolean };
   /** Profielen (alleen engineer, na watchEngineer). */
   profiles?: ProfileInfo[];
+  /** Kanaalkleuren van de engineer, "type:index" → kleur. */
+  channelColors: { [key: string]: string };
+  /** Bridge-status en log (alleen admin, na watchBridge). */
+  bridgeStatus?: BridgeStatus;
+  logs: LogEntry[];
   error?: string;
   /** Mededeling (geen fout), bijv. na het toepassen van een profiel. */
   notice?: string;
@@ -43,6 +56,7 @@ export interface AppState {
 
 const PIN_KEY = 'lv1monitor.pin';
 const AUX_KEY = 'lv1monitor.aux';
+const ADMIN_AUX_KEY = 'lv1monitor.admin.aux';
 const DEVICE_KEY = 'lv1monitor.device';
 const storage = {
   get: (k: string) => {
@@ -83,8 +97,8 @@ function deviceName(): string {
   return 'Apparaat';
 }
 
-function storedAux(): number | undefined {
-  const v = storage.get(AUX_KEY);
+function storedAux(key = AUX_KEY): number | undefined {
+  const v = storage.get(key);
   const n = v === undefined ? NaN : Number(v);
   return Number.isInteger(n) && n >= 0 ? n : undefined;
 }
@@ -92,6 +106,16 @@ function storedAux(): number | undefined {
 type Listener = (s: AppState) => void;
 
 const SEND_INTERVAL_MS = 33;
+/** Admin: zoveel eerder gekozen mixen blijven geabonneerd, zodat terugschakelen direct is. */
+const WARM_AUXES = 4;
+const MAX_LOGS = 1000;
+
+export interface BridgeOptions {
+  /** monitor: telefoon van een muzikant (meldt zich aan, kan vastzitten aan één mix).
+   *  admin: engineer; meldt zich niet als telefoon aan en houdt meerdere mixen warm. */
+  mode: 'monitor' | 'admin';
+  url?: string;
+}
 
 export class Bridge {
   private ws?: WebSocket;
@@ -104,7 +128,13 @@ export class Bridge {
     groups: [],
     role: 'musician',
     pinRequired: true,
+    channelColors: {},
+    logs: [],
   };
+  readonly mode: 'monitor' | 'admin';
+  /** Admin: mixen waarop we (nog) geabonneerd zijn, laatst gebruikte achteraan. */
+  private warm: number[] = [];
+  private watchingBridge = false;
   /** Op deze verbinding al geabonneerd (pas na aanmelden, zodat de bridge weet wie we zijn). */
   private subscribedHere = false;
   private watching = false;
@@ -115,8 +145,10 @@ export class Bridge {
   private noticeTimer?: ReturnType<typeof setTimeout>;
   private readonly url: string;
 
-  constructor(url = defaultUrl()) {
-    this.url = url;
+  constructor(opts: BridgeOptions) {
+    this.mode = opts.mode;
+    this.url = opts.url ?? defaultUrl();
+    if (this.mode === 'admin') this.state.aux = storedAux(ADMIN_AUX_KEY);
     this.open();
   }
 
@@ -131,6 +163,7 @@ export class Bridge {
 
   private set(patch: Partial<AppState>) {
     this.state = { ...this.state, ...patch };
+    if (patch.aux !== undefined || 'aux' in patch) storage.set(this.mode === 'admin' ? ADMIN_AUX_KEY : AUX_KEY, this.state.aux === undefined ? undefined : String(this.state.aux));
     for (const l of this.listeners) l(this.state);
   }
 
@@ -143,6 +176,7 @@ export class Bridge {
     ws.onopen = () => {
       this.retry = 0;
       this.subscribedHere = false;
+      this.warm = [];
       this.set({ conn: 'open' });
       // Abonneren gebeurt na hello → (login) → identify → device; zie onMessage.
     };
@@ -209,14 +243,32 @@ export class Bridge {
         // Engineer-apparaat: na herverbinden zelf weer inloggen met de bewaarde pincode.
         const pin = storage.get(PIN_KEY);
         if (pinRequired && pin) this.raw({ type: 'login', pin, req: 'autologin' });
-        // Daarna aanmelden; de bridge verwerkt in volgorde, dus de rol is dan al bekend.
-        this.raw({ type: 'identify', device: deviceId(), name: deviceName(), req: 'identify' });
+        if (this.mode === 'monitor') {
+          // Daarna aanmelden; de bridge verwerkt in volgorde, dus de rol is dan al bekend.
+          this.raw({ type: 'identify', device: deviceId(), name: deviceName(), req: 'identify' });
+        } else if (this.state.role === 'engineer') this.engineerReady();
         if (this.watching && this.state.role === 'engineer') this.requestEngineerLists();
         return;
       }
       case 'role':
         this.set({ role: m.role });
+        if (m.role === 'engineer' && this.mode === 'admin') this.engineerReady();
         if (m.role === 'engineer' && this.watching) this.requestEngineerLists();
+        return;
+      case 'labels': {
+        const channelColors: { [key: string]: string } = {};
+        for (const [k, v] of Object.entries(m.channels)) if (v.color) channelColors[k] = v.color;
+        this.set({ channelColors });
+        return;
+      }
+      case 'bridgeStatus':
+        this.set({ bridgeStatus: m.status });
+        return;
+      case 'logs':
+        this.set({ logs: m.entries });
+        return;
+      case 'log':
+        this.set({ logs: [...this.state.logs.slice(-(MAX_LOGS - 1)), m.entry] });
         return;
       case 'device': {
         const device = { id: m.id, name: m.name, aux: m.aux, locked: m.locked };
@@ -250,7 +302,7 @@ export class Bridge {
           auxStatus: m.status,
           groups: m.groups,
           ...(m.snapshot
-            ? { channels: m.snapshot.channels, master: { gain: m.snapshot.master.db, muted: m.snapshot.master.muted }, eq: m.snapshot.eq }
+            ? { channels: m.snapshot.channels.filter(isSource), master: { gain: m.snapshot.master.db, muted: m.snapshot.master.muted }, eq: m.snapshot.eq }
             : {}),
         });
         return;
@@ -262,7 +314,7 @@ export class Bridge {
         this.set({ channels: this.state.channels.map((c) => (chKey(c) === chKey(m.channel) ? m.channel : c)) });
         return;
       case 'channels':
-        if (m.aux === this.state.aux) this.set({ channels: m.channels });
+        if (m.aux === this.state.aux) this.set({ channels: m.channels.filter(isSource) });
         return;
       case 'master':
         if (m.aux === this.state.aux) this.set({ master: { gain: m.gain, muted: m.muted } });
@@ -322,13 +374,58 @@ export class Bridge {
     if (this.state.aux !== undefined) this.raw({ type: 'subscribe', aux: this.state.aux });
   }
 
+  /** Admin: ingelogd (of geen pincode): abonneren en de bridge volgen. */
+  private engineerReady() {
+    this.subscribeHere();
+    if (this.watchingBridge) this.raw({ type: 'watchBridge' });
+  }
+
   /** Mix kiezen (undefined = terug naar de keuzelijst). Wordt op dit apparaat onthouden. */
   selectAux(aux: number | undefined) {
     if (this.state.aux === aux) return;
-    if (this.state.aux !== undefined) this.raw({ type: 'unsubscribe', aux: this.state.aux });
-    storage.set(AUX_KEY, aux === undefined ? undefined : String(aux));
+    const prev = this.state.aux;
+    if (prev !== undefined) {
+      if (this.mode === 'admin') {
+        // Warm houden: de LV1-verbinding van die mix blijft open, terugschakelen is direct.
+        this.warm = [...this.warm.filter((a) => a !== prev), prev];
+        while (this.warm.length > WARM_AUXES) this.raw({ type: 'unsubscribe', aux: this.warm.shift() });
+      } else this.raw({ type: 'unsubscribe', aux: prev });
+    }
+    this.warm = this.warm.filter((a) => a !== aux);
     this.set({ aux, auxStatus: undefined, channels: [], master: {}, eq: {}, groups: [] });
     if (aux !== undefined && this.subscribedHere) this.raw({ type: 'subscribe', aux });
+  }
+
+  // ---------------------------------------------------------------- admin
+
+  /** Bridge-status en live log volgen (admin). */
+  watchBridge() {
+    this.watchingBridge = true;
+    if (this.state.role === 'engineer') this.raw({ type: 'watchBridge' });
+  }
+
+  setAuxLabel(aux: number, patch: { name?: string | null; color?: string | null }) {
+    this.raw({ type: 'setAuxLabel', aux, ...patch });
+  }
+
+  setChannelColor(ch: ChannelRef, color: string | null) {
+    const channelColors = { ...this.state.channelColors };
+    if (color) channelColors[chKey(ch)] = color;
+    else delete channelColors[chKey(ch)];
+    this.set({ channelColors });
+    this.raw({ type: 'setChannelColor', ch: { type: ch.type, index: ch.index }, color });
+  }
+
+  reorderGroups(ids: string[]) {
+    if (this.state.aux === undefined) return;
+    const pos = new Map(ids.map((id, i) => [id, i]));
+    this.set({ groups: [...this.state.groups].sort((a, b) => (pos.get(a.id) ?? 1e9) - (pos.get(b.id) ?? 1e9)) });
+    this.raw({ type: 'reorderGroups', aux: this.state.aux, ids });
+  }
+
+  copyGroup(id: string, toAux: number) {
+    if (this.state.aux === undefined) return;
+    this.raw({ type: 'copyGroup', aux: this.state.aux, id, toAux });
   }
 
   // ---------------------------------------------------------------- apparaten (engineer)
@@ -447,7 +544,7 @@ export class Bridge {
     }
   }
 
-  defineGroup(group: { id?: string; name: string; members: ChannelRef[] }) {
+  defineGroup(group: { id?: string; name: string; members: ChannelRef[]; color?: string }) {
     if (this.state.aux === undefined) return;
     this.raw({ type: 'defineGroup', aux: this.state.aux, group });
   }

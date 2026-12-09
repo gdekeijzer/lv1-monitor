@@ -18,6 +18,8 @@ export interface GroupDef {
   id: string;
   name: string;
   members: ChannelRef[];
+  /** Kleur in de app (#rrggbb), gekozen door de engineer. */
+  color?: string;
 }
 
 /** Toegestaan bereik voor de verschuiving, gegeven de beginstanden. */

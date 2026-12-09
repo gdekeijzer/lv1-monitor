@@ -1,6 +1,6 @@
 // Minimale service worker: app-schil offline beschikbaar, altijd eerst het netwerk proberen.
 // /ws en /health gaan nooit via de cache.
-const CACHE = 'lv1monitor-v1';
+const CACHE = 'lv1monitor-v2';
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['/', '/manifest.webmanifest', '/icon.svg'])));

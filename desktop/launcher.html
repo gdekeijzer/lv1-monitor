@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="nl">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src http: https:" />
+    <title>LV1 Monitor</title>
+    <link rel="stylesheet" href="launcher.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <span class="brand">LV1 Monitor</span>
+      <span class="brand-sub">Bridge + Admin</span>
+    </header>
+    <main class="cols">
+      <section class="panel" id="local">
+        <h2>Bridge op deze computer</h2>
+        <form id="start-form">
+          <label class="field">
+            <span>Adres van de LV1</span>
+            <span class="row">
+              <input id="lv1" placeholder="bijv. 192.168.8.214" required autocomplete="off" spellcheck="false" />
+              <button type="button" id="find">Test</button>
+            </span>
+            <small id="find-result" class="hint"></small>
+          </label>
+          <div class="row2">
+            <label class="field"><span>HTTP-poort</span><input id="httpPort" type="number" min="1" max="65535" /></label>
+            <label class="field">
+              <span><input id="https" type="checkbox" /> HTTPS-poort</span>
+              <input id="httpsPort" type="number" min="1" max="65535" />
+            </label>
+          </div>
+          <div class="row2">
+            <label class="field"><span>Pincode engineer</span><input id="pin" type="password" autocomplete="off" placeholder="aanbevolen" /></label>
+            <label class="field"><span>Naam op het netwerk</span><input id="name" placeholder="LV1 Monitor (deze Mac)" /></label>
+          </div>
+          <div class="actions">
+            <button type="submit" class="primary" id="start">Bridge starten</button>
+          </div>
+        </form>
+        <div id="running" hidden>
+          <div class="status">
+            <div class="stat">
+              <span class="stat-label">LV1</span>
+              <strong><span class="led" id="lv1-led"></span> <span id="lv1-text"></span></strong>
+              <small id="lv1-detail"></small>
+            </div>
+            <div class="stat">
+              <span class="stat-label">Bridge</span>
+              <strong id="bridge-text"></strong>
+              <small id="bridge-detail"></small>
+            </div>
+          </div>
+          <div class="actions">
+            <button class="primary" id="open-local">Admin openen</button>
+            <button class="danger" id="stop">Bridge stoppen</button>
+          </div>
+          <div class="log" id="log"></div>
+        </div>
+        <p class="error" id="local-error" hidden></p>
+      </section>
+
+      <section class="panel" id="remote">
+        <h2>Verbinden met een bridge</h2>
+        <p class="hint">Bridges op het netwerk (Bonjour). Draait de bridge op een andere computer, kies hem hier.</p>
+        <ul class="found" id="found"><li class="hint">Zoeken…</li></ul>
+        <form id="remote-form" class="row">
+          <input id="remote-addr" placeholder="adres:poort, bijv. 192.168.8.20:8080" spellcheck="false" />
+          <button type="submit">Verbinden</button>
+        </form>
+        <p class="error" id="remote-error" hidden></p>
+      </section>
+    </main>
+    <script src="launcher.js"></script>
+  </body>
+</html>

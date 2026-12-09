@@ -20,6 +20,15 @@ export interface AuxPoolOptions {
   deviceIdFor?: (auxIndex: number) => string;
 }
 
+export interface AuxHealth {
+  aux: number;
+  status: Lv1Status;
+  port?: number;
+  users: number;
+  reconnects: number;
+  openForSec: number;
+}
+
 export interface AuxPoolEvents {
   status: [aux: number, status: Lv1Status, detail?: string];
   ready: [aux: number, snapshot: MixSnapshot];
@@ -116,7 +125,7 @@ export class AuxPool extends EventEmitter<AuxPoolEvents> {
   }
 
   /** Overzicht voor /health. */
-  health() {
+  health(): AuxHealth[] {
     return [...this.entries].map(([aux, e]) => ({
       aux,
       status: e.client.status,
