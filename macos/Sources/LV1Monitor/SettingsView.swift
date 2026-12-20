@@ -126,7 +126,7 @@ struct LocalBridgeSection: View {
     if let t = p.startedAt { parts.append("Sinds " + t.formatted(date: .omitted, time: .shortened)) }
     if let b = model.client.bridgeStatus {
       let lv1 = b.lv1
-      parts.append(lv1.status == "ready" ? "LV1 \(lv1.version.map { "v\($0) " } ?? "")op poort \(lv1.port.map(String.init) ?? "?")" : "LV1: \(lv1.status)")
+      parts.append(lv1.status == "ready" ? "LV1 \(lv1.version.map { "\($0.hasPrefix("v") ? $0 : "v" + $0) " } ?? "")op poort \(lv1.port.map(String.init) ?? "?")" : "LV1: \(lv1.status)")
       parts.append("\(b.clients) verbonden")
       parts.append("\(b.auxes.count) mixen open")
     }
