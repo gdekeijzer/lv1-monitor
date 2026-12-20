@@ -10,6 +10,7 @@ struct MainView: View {
     GeometryReader { geo in
       VStack(spacing: 0) {
         if ready { MixBar(model: model, width: geo.size.width) }
+        if ready, !c.requests.isEmpty { RequestBanner(model: model) }
         Group {
           if c.conn != .open {
             ConnectState(model: model)
@@ -372,8 +373,15 @@ struct GroupStrip: View {
       .buttonStyle(.plain)
       .frame(height: 50)
       .help("Groep bewerken")
-      LitKey(title: "SEL", lit: selected, color: Theme.amber) {
-        model.selectedGroup = selected ? nil : group.id
+      HStack(spacing: 4) {
+        LitKey(title: "SEL", lit: selected, color: Theme.amber, width: 34) {
+          model.selectedGroup = selected ? nil : group.id
+        }
+        .help("Kanalen van deze groep tonen")
+        LitKey(title: "ON", lit: group.off != true, color: Theme.green, width: 34) {
+          c.setGroupOn(group.id, group.off == true)
+        }
+        .help(group.off == true ? "Groep weer aan (de kanalen die aan stonden)" : "Hele groep uit")
       }
       FaderView(value: group.position, color: Color(hex: hex), label: "Groepsfader \(group.name)", height: fader) { db, final in
         c.setGroup(group.id, db, final: final)
@@ -382,6 +390,7 @@ struct GroupStrip: View {
     }
     .frame(width: 80)
     .modifier(StripBack())
+    .opacity(group.off == true ? 0.6 : 1)
   }
 }
 
@@ -452,7 +461,11 @@ struct MasterStrip: View {
         Text(eqSummary).font(.system(size: 10)).foregroundColor(Theme.faint)
       }
       .frame(height: 50)
-      LitKey(title: "MUTE", lit: muted, color: Theme.red, width: 72) { c.setMute(!muted) }
+      HStack(spacing: 6) {
+        LitKey(title: "MUTE", lit: muted, color: Theme.red, width: 64) { c.setMute(!muted) }
+        LitKey(title: "DIM", lit: c.dim, color: Theme.amber, width: 64) { c.setDim(!c.dim) }
+          .help(c.dim ? "DIM uit: terug naar het oude niveau" : "DIM: mix 20 dB zachter")
+      }
       FaderView(value: c.master.gain ?? -144, color: Color(hex: hex), label: "Mixvolume", dark: true, width: 120, height: fader) { db, final in
         c.setMaster(db, final: final)
       }
@@ -470,6 +483,39 @@ struct MasterStrip: View {
   private var eqSummary: String {
     let active = model.client.eq.values.filter { ($0.gain ?? 0) != 0 && $0.on != false }.count
     return active == 0 ? "vlak" : "\(active) band\(active == 1 ? "" : "en") actief"
+  }
+}
+
+// MARK: - Verzoeken van muzikanten
+
+struct RequestBanner: View {
+  @Bindable var model: AppModel
+
+  var body: some View {
+    let c = model.client
+    VStack(alignment: .leading, spacing: 6) {
+      ForEach(c.requests) { r in
+        HStack(spacing: 10) {
+          Image(systemName: "bubble.left.fill").foregroundColor(Theme.amber)
+          Text(r.deviceName).bold().foregroundColor(Theme.amber)
+          if let n = r.auxName { Text(n).foregroundColor(Theme.dim) }
+          Text(Date(timeIntervalSince1970: r.at / 1000), style: .time).font(.system(size: 11)).foregroundColor(Theme.faint)
+          Text(r.text).bold()
+          Spacer()
+          if let a = r.aux, a != c.aux {
+            Button("Naar mix") { c.selectAux(a) }
+          }
+          Button("Gezien") { c.ackRequest(r.id) }
+            .keyboardShortcut(.defaultAction)
+        }
+      }
+    }
+    .padding(.horizontal, 14)
+    .padding(.vertical, 8)
+    .background(Theme.amber.opacity(0.12))
+    .overlay(Rectangle().frame(height: 1).foregroundColor(Theme.amber.opacity(0.4)), alignment: .bottom)
+    .accessibilityElement(children: .contain)
+    .accessibilityLabel("Verzoeken van muzikanten")
   }
 }
 

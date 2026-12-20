@@ -158,6 +158,11 @@ Plan: docs/plan-iteratie-5.md. Mockups: claude.ai-artifact "LV1 Monitor-app (tel
 opzet". Groepen naast elkaar met master vast rechts, groep openen voor losse kanalen. Alle
 handigheidjes gaan mee: IK-kanaal, fijn regelen, ongedaan maken, slot, DIM, groep-ON, scherm aan,
 klik bij 0 dB, verzoek aan de engineer; signaallampje na onderzoek 3.0.
+Gebouwd 2026-12-20 (5.1–5.8, alleen nep-LV1): web/src/strip.tsx (strook), tabbalk Groepen/
+Kanalen/EQ/Slot, fijn-regelvenster, ongedaan maken in store.ts. Bridge: setDim (−20 dB, schuiven
+aan de master beëindigt DIM), setGroupOn (onthoudt wat aan stond), pinChannel (devices.json),
+requestEngineer/ackRequest (1 per 10 s, alleen naar engineers met listDevices). DIM, groep-uit en
+verzoeken staan alleen in het geheugen. Mac-app: DIM naast MUTE, ON op groepen, verzoekbalk.
 
 ## Fase 2: PWA
 - Gekozen: Preact + Vite (2026-12-08). Bridge serveert web/dist.

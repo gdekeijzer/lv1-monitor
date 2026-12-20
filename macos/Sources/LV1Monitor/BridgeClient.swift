@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Observation
 
@@ -20,6 +21,10 @@ final class BridgeClient {
   private(set) var channels: [ChannelState] = []
   private(set) var master = MasterState()
   private(set) var groups: [GroupState] = []
+  /** DIM aan op de gekozen mix (master 20 dB zachter, bewaard in de bridge). */
+  private(set) var dim = false
+  /** Open verzoeken van muzikanten. */
+  private(set) var requests: [EngineerRequest] = []
   private(set) var eq: [Int: EqBand] = [:]
   private(set) var devices: [DeviceInfo] = []
   private(set) var shows: [ShowInfo] = []
@@ -165,6 +170,7 @@ final class BridgeClient {
       guard let m = decode(StateMsg.self, data), m.aux == aux else { return }
       auxStatus = m.status
       groups = m.groups
+      dim = m.dim ?? false
       if let s = m.snapshot {
         channels = s.channels.filter { $0.type <= 2 }
         master = MasterState(gain: s.master.db, muted: s.master.muted)
@@ -174,6 +180,16 @@ final class BridgeClient {
       }
     case "status":
       if let m = decode(StatusMsg.self, data), m.aux == aux { auxStatus = m.status }
+    case "dim":
+      if let m = decode(DimMsg.self, data), m.aux == aux { dim = m.on }
+    case "request":
+      guard let r = decode(RequestMsg.self, data)?.request, !requests.contains(where: { $0.id == r.id }) else { return }
+      requests.append(r)
+      if requests.count > 20 { requests.removeFirst(requests.count - 20) }
+      // Op de achtergrond: het Dock-icoon één keer laten springen.
+      if !NSApp.isActive { NSApp.requestUserAttention(.informationalRequest) }
+    case "requestAck":
+      if let id = decode(RequestAckMsg.self, data)?.id { requests.removeAll { $0.id == id } }
     case "send":
       guard let m = decode(SendMsg.self, data), m.aux == aux else { return }
       if let i = channels.firstIndex(where: { $0.id == m.channel.id }) { channels[i] = m.channel }
@@ -248,6 +264,7 @@ final class BridgeClient {
     master = MasterState()
     groups = []
     eq = [:]
+    dim = false
   }
 
   // MARK: acties
@@ -311,6 +328,7 @@ final class BridgeClient {
   func setMaster(_ db: Double, final: Bool) {
     guard let aux else { return }
     master.gain = db
+    dim = false // schuiven aan de master beëindigt DIM (de bridge meldt het ook)
     coalesced("master", ["type": "setMaster", "aux": aux, "gain": db])
     if final { flush("master") }
   }
@@ -319,6 +337,25 @@ final class BridgeClient {
     guard let aux else { return }
     master.muted = muted
     raw(["type": "setMaster", "aux": aux, "muted": muted])
+  }
+
+  /** DIM: master 20 dB zachter; uit zet de stand van ervoor terug. */
+  func setDim(_ on: Bool) {
+    guard let aux else { return }
+    dim = on
+    raw(["type": "setDim", "aux": aux, "on": on])
+  }
+
+  /** Hele groep uit, of weer aan (alleen de kanalen die eerst aan stonden). */
+  func setGroupOn(_ id: String, _ on: Bool) {
+    guard let aux else { return }
+    if let i = groups.firstIndex(where: { $0.id == id }) { groups[i].off = !on }
+    raw(["type": "setGroupOn", "aux": aux, "id": id, "on": on])
+  }
+
+  func ackRequest(_ id: String) {
+    requests.removeAll { $0.id == id }
+    raw(["type": "ackRequest", "id": id])
   }
 
   /** Groepspositie in dB; bij loslaten `final`, dan sluit de bridge het gebaar af. */

@@ -41,6 +41,19 @@ struct GroupState: Codable, Identifiable, Equatable {
   var members: [ChannelRef]
   var color: String?
   var position: Double
+  /** Groep staat uit (groep-ON); de bridge onthoudt welke kanalen aan stonden. */
+  var off: Bool?
+}
+
+/** Verzoek van een muzikant aan de engineer ("meer gitaar, graag"). */
+struct EngineerRequest: Codable, Identifiable, Equatable {
+  var id: String
+  var device: String
+  var deviceName: String
+  var aux: Int?
+  var auxName: String?
+  var text: String
+  var at: Double
 }
 
 struct MasterState: Equatable {
@@ -113,7 +126,10 @@ struct LogMsg: Decodable { var entry: LogEntry }
 struct ConsoleMsg: Decodable { var console: ConsoleInfo }
 struct SnapMaster: Decodable { var db: Double?; var muted: Bool? }
 struct SnapshotMsg: Decodable { var sceneName: String?; var master: SnapMaster; var channels: [ChannelState] }
-struct StateMsg: Decodable { var aux: Int; var status: String; var snapshot: SnapshotMsg?; var groups: [GroupState] }
+struct StateMsg: Decodable { var aux: Int; var status: String; var snapshot: SnapshotMsg?; var groups: [GroupState]; var dim: Bool? }
+struct DimMsg: Decodable { var aux: Int; var on: Bool }
+struct RequestMsg: Decodable { var request: EngineerRequest }
+struct RequestAckMsg: Decodable { var id: String }
 struct StatusMsg: Decodable { var aux: Int; var status: String }
 struct SendMsg: Decodable { var aux: Int; var channel: ChannelState }
 struct ChannelsMsg: Decodable { var aux: Int; var channels: [ChannelState] }

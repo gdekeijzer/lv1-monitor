@@ -60,6 +60,11 @@ IK-kanaal, DIM).
 | 5.8 | Mac-app: DIM, groep-ON en verzoeken ook daar | macos/Sources | Zelfde gedrag als de web-admin |
 | 5.9 | Op de console: DIM, groep-ON en een uur spelen met twee telefoons | — | Met toestemming, op Mon 16 |
 
+Stand 2026-12-20: 5.1–5.8 gebouwd en alleen tegen de nep-LV1 getest (91 tests). Nog open:
+5.7 op een echte iPhone/Android via HTTPS, en 5.9 op de console. Afwijkingen van het plan: de
+groepsknoppen bij Kanalen filteren in plaats van te springen; DIM, groep-UIT en open verzoeken
+leven alleen in het geheugen van de bridge (weg na herstart), het IK-kanaal staat in devices.json.
+
 ## Nieuwe berichten (api.ts)
 Client → bridge:
 - `setDim { aux, on }`
