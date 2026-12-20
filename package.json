@@ -19,7 +19,8 @@
     "desktop:build": "node desktop/build.ts",
     "desktop": "npm run web:build && npm run desktop:build && electron desktop/dist/main.mjs",
     "mac": "bash macos/build.sh",
-    "mac:open": "bash macos/build.sh && open \"macos/build/LV1 Monitor.app\""
+    "mac:open": "bash macos/build.sh && open \"macos/build/LV1 Monitor.app\"",
+    "mac:dmg": "bash macos/dmg.sh"
   },
   "dependencies": {
     "preact": "^10.29.8",

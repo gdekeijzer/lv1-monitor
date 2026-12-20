@@ -119,7 +119,8 @@ desktop/               Electron-app (Bridge + Admin): main.ts (bundel via esbuil
 macos/                 Native macOS-app (SwiftUI, gekozen 2026-12-20): Package.swift, Sources/LV1Monitor/
                        (BridgeClient = ws als engineer, BridgeProcess = Node-bridge in de app,
                        Discovery = Bonjour via NWBrowser, MainView, Editors, AdminViews, Controls = fader/pan/toetsen,
-                       SettingsView = ⌘,). build.sh maakt de .app (npm run mac). Alleen Command Line
+                       SettingsView = ⌘,). build.sh maakt de .app (npm run mac), dmg.sh een deelbare DMG
+                       (npm run mac:dmg; Apple Silicon, macOS 14+, niet genotariseerd). Alleen Command Line
                        Tools: SwiftUI's @State-macro werkt dan niet, gebruik @StateObject/@Observable.
 src/cli.ts             test-CLI: `node src/cli.ts scan <ip>` / `node src/cli.ts connect <ip>`
 tools/pcap.ts          pcap-lezer met TCP-reassemblage (geen tshark nodig)
