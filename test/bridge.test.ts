@@ -582,3 +582,102 @@ test('/admin geeft de admin-app, / de monitor-app', async (t) => {
   assert.equal(await get('/admin/'), 'ADMIN');
   assert.equal(await get('/iets'), 'MONITOR');
 });
+
+test('DIM: master 20 dB zachter, uit zet terug, schuiven aan de master beëindigt DIM', async (t) => {
+  const { connect, fake } = await setup(t);
+  const a = await connect();
+  const b = await connect();
+  const st = await subscribed(a, 1);
+  await subscribed(b, 1);
+  assert.equal(st.dim, false);
+  const before = st.snapshot!.master.db!;
+  assert.equal((await a.request({ type: 'setDim', aux: 1, on: true })).type, 'ack');
+  await b.next('dim', (m) => m.aux === 1 && m.on);
+  await sleep(100);
+  const sent = fake.sent('/Set/Track/Out/Gain').at(-1)!;
+  assert.equal(sent.args[2], Math.max(-144, before - 20));
+  // Nieuwe client ziet DIM in de beginstand.
+  const c = await connect();
+  assert.equal((await subscribed(c, 1)).dim, true);
+  // Uit: terug naar de stand van ervoor.
+  await a.request({ type: 'setDim', aux: 1, on: false });
+  await b.next('dim', (m) => !m.on);
+  await sleep(100);
+  assert.equal(fake.sent('/Set/Track/Out/Gain').at(-1)!.args[2], before);
+  // Aan, dan aan de master schuiven: DIM vervalt.
+  await a.request({ type: 'setDim', aux: 1, on: true });
+  const from = b.msgs.length;
+  await a.request({ type: 'setMaster', aux: 1, gain: -3 });
+  await b.next('dim', (m) => !m.on, 3000, from);
+});
+
+test('groep-ON: uit zet de kanalen uit, aan alleen de kanalen die aan stonden', async (t) => {
+  const { connect, fake } = await setup(t);
+  const a = await connect();
+  await subscribed(a, 0);
+  const members = [{ type: 0, index: 0 }, { type: 0, index: 1 }, { type: 0, index: 2 }];
+  // Kanaal 2 staat vooraf uit.
+  await a.request({ type: 'setSend', aux: 0, ch: members[2], on: false });
+  await a.request({ type: 'setSend', aux: 0, ch: members[0], on: true });
+  await a.request({ type: 'setSend', aux: 0, ch: members[1], on: true });
+  await sleep(150);
+  a.send({ type: 'defineGroup', aux: 0, group: { name: 'Drums', members } });
+  const id = (await a.next('groups', (m) => m.groups.length === 1)).groups[0]!.id;
+  const n = fake.sent('/Set/Aux/Send/On').length;
+  await a.request({ type: 'setGroupOn', aux: 0, id, on: false });
+  const off = await a.next('groups', (m) => m.groups[0]?.off === true);
+  assert.equal(off.groups[0]!.off, true);
+  await sleep(150);
+  const offSent = fake.sent('/Set/Aux/Send/On').slice(n);
+  assert.deepEqual(offSent.map((m) => [m.args[1], m.args[3]]), [[0, false], [1, false]]);
+  const n2 = fake.sent('/Set/Aux/Send/On').length;
+  await a.request({ type: 'setGroupOn', aux: 0, id, on: true });
+  await a.next('groups', (m) => m.groups.length === 1 && !m.groups[0]!.off);
+  await sleep(150);
+  const onSent = fake.sent('/Set/Aux/Send/On').slice(n2);
+  assert.deepEqual(onSent.map((m) => [m.args[1], m.args[3]]), [[0, true], [1, true]], 'kanaal 2 blijft uit');
+});
+
+test('IK-kanaal wordt bij het apparaat bewaard', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'lv1-pin-'));
+  const file = join(dir, 'devices.json');
+  const { connect } = await setup(t, undefined, undefined, file);
+  const a = await connect();
+  a.send({ type: 'identify', device: 'phone-0001', name: 'iPhone' });
+  assert.equal((await a.next('device')).pinned, null);
+  await a.request({ type: 'pinChannel', ch: { type: 0, index: 5 } });
+  assert.deepEqual((await a.next('device', (m) => !!m.pinned)).pinned, { type: 0, index: 5 });
+  await sleep(50);
+  const saved = JSON.parse(readFileSync(file, 'utf8')) as { id: string; pinned?: unknown }[];
+  assert.deepEqual(saved.find((d) => d.id === 'phone-0001')?.pinned, { type: 0, index: 5 });
+  await a.request({ type: 'pinChannel', ch: null });
+  await a.next('device', (m) => m.pinned === null, 3000, 2);
+});
+
+test('verzoek aan de engineer: alleen als die meekijkt, één per 10 s, gezien gaat terug', async (t) => {
+  const { connect } = await setup(t, undefined, '1234');
+  const phone = await connect();
+  phone.send({ type: 'identify', device: 'phone-0002', name: 'Android' });
+  await phone.next('device');
+  await subscribed(phone, 1);
+  const none = await phone.request({ type: 'requestEngineer', text: 'meer gitaar' });
+  assert.equal(none.type, 'error');
+  assert.match((none as { message: string }).message, /niet online/);
+
+  const eng = await connect();
+  await eng.request({ type: 'login', pin: '1234' });
+  await eng.request({ type: 'listDevices' });
+  assert.equal((await phone.request({ type: 'requestEngineer', text: '  meer   gitaar, graag ' })).type, 'ack');
+  const r = await eng.next('request');
+  assert.equal(r.request.text, 'meer gitaar, graag');
+  assert.equal(r.request.deviceName, 'Android');
+  assert.equal(r.request.aux, 1);
+  assert.equal(r.request.auxName, 'VOX');
+  await phone.next('request');
+  const again = await phone.request({ type: 'requestEngineer', text: 'nog meer' });
+  assert.equal(again.type, 'error');
+  // Muzikant mag niet afvinken, engineer wel.
+  assert.equal((await phone.request({ type: 'ackRequest', id: r.request.id })).type, 'error');
+  await eng.request({ type: 'ackRequest', id: r.request.id });
+  assert.equal((await phone.next('requestAck')).id, r.request.id);
+});

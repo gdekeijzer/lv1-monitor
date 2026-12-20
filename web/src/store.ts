@@ -3,13 +3,13 @@
  * daarna opnieuw op de gekozen aux. Eigen wijzigingen worden direct lokaal toegepast
  * (de bridge stuurt ze ons niet terug), faderbewegingen worden samengevoegd tot ~30/s.
  */
-import type { BridgeStatus, ConsoleInfo, DeviceInfo, GroupState, ProfileInfo, Role, ServerMessage, ShowInfo } from '../../src/bridge/api.ts';
+import type { BridgeStatus, ConsoleInfo, DeviceInfo, EngineerRequest, GroupState, ProfileInfo, Role, ServerMessage, ShowInfo } from '../../src/bridge/api.ts';
 import type { LogEntry } from '../../src/bridge/log-buffer.ts';
 import type { ChannelRef } from '../../src/protocol/messages.ts';
 import type { Lv1Status } from '../../src/protocol/lv1-client.ts';
 import type { ChannelState, EqBandState } from '../../src/protocol/mix-state.ts';
 
-export type { ChannelState, GroupState, ConsoleInfo, ChannelRef, DeviceInfo, ShowInfo, ProfileInfo, BridgeStatus, LogEntry };
+export type { ChannelState, GroupState, ConsoleInfo, ChannelRef, DeviceInfo, ShowInfo, ProfileInfo, BridgeStatus, LogEntry, EngineerRequest };
 
 export const chKey = (c: ChannelRef) => `${c.type}:${c.index}`;
 
@@ -37,7 +37,14 @@ export interface AppState {
   /** De bridge biedt ook HTTPS op deze poort (installatie-uitleg op /setup). */
   httpsPort?: number;
   /** Dit apparaat zoals de bridge het kent. `locked`: vast aan `aux`, alleen de engineer wisselt. */
-  device?: { id: string; name: string; aux: number | null; locked: boolean };
+  device?: { id: string; name: string; aux: number | null; locked: boolean; pinned: ChannelRef | null };
+  /** DIM staat aan op de gekozen mix (master 20 dB zachter). */
+  dim: boolean;
+  /**
+   * Verzoeken aan de engineer. Admin: open verzoeken van alle telefoons. Monitor: de eigen
+   * verzoeken, `seen` zodra de engineer ze heeft afgevinkt.
+   */
+  requests: (EngineerRequest & { seen?: boolean })[];
   /** Apparatenlijst (alleen engineer, na watchDevices). */
   devices?: DeviceInfo[];
   /** Shows (alleen engineer, na watchEngineer). */
@@ -147,6 +154,8 @@ export class Bridge {
     channelColors: {},
     logs: [],
     undo: { count: 0 },
+    dim: false,
+    requests: [],
   };
   readonly mode: 'monitor' | 'admin';
   /** Admin: mixen waarop we (nog) geabonneerd zijn, laatst gebruikte achteraan. */
@@ -291,7 +300,7 @@ export class Bridge {
         this.set({ logs: [...this.state.logs.slice(-(MAX_LOGS - 1)), m.entry] });
         return;
       case 'device': {
-        const device = { id: m.id, name: m.name, aux: m.aux, locked: m.locked };
+        const device = { id: m.id, name: m.name, aux: m.aux, locked: m.locked, pinned: m.pinned ?? null };
         this.set({ device });
         if (device.locked && device.aux !== null && device.aux !== this.state.aux) {
           this.selectAux(device.aux); // de engineer heeft ons (aan een andere mix) gekoppeld
@@ -321,6 +330,7 @@ export class Bridge {
         this.set({
           auxStatus: m.status,
           groups: m.groups,
+          dim: m.dim ?? false,
           ...(m.snapshot
             ? { channels: m.snapshot.channels.filter(isSource), master: { gain: m.snapshot.master.db, muted: m.snapshot.master.muted }, eq: m.snapshot.eq }
             : {}),
@@ -328,6 +338,21 @@ export class Bridge {
         return;
       case 'status':
         if (m.aux === this.state.aux) this.set({ auxStatus: m.status });
+        return;
+      case 'dim':
+        if (m.aux === this.state.aux) this.set({ dim: m.on });
+        return;
+      case 'request':
+        if (this.state.requests.some((r) => r.id === m.request.id)) return;
+        this.set({ requests: [...this.state.requests.slice(-19), m.request] });
+        return;
+      case 'requestAck':
+        this.set({
+          requests:
+            this.mode === 'admin'
+              ? this.state.requests.filter((r) => r.id !== m.id)
+              : this.state.requests.map((r) => (r.id === m.id ? { ...r, seen: true } : r)),
+        });
         return;
       case 'send':
         if (m.aux !== this.state.aux) return;
@@ -414,7 +439,7 @@ export class Bridge {
     this.warm = this.warm.filter((a) => a !== aux);
     this.undoSteps = [];
     this.gesture.clear();
-    this.set({ aux, auxStatus: undefined, channels: [], master: {}, eq: {}, groups: [], undo: { count: 0 } });
+    this.set({ aux, auxStatus: undefined, channels: [], master: {}, eq: {}, groups: [], undo: { count: 0 }, dim: false });
     if (aux !== undefined && this.subscribedHere) this.raw({ type: 'subscribe', aux });
   }
 
@@ -539,7 +564,7 @@ export class Bridge {
     const aux = this.state.aux;
     if (aux === undefined) return;
     if (record) this.track('master', this.state.master.gain, final, (before) => ({ label: 'master', changes: [{ kind: 'master', before, after: gain }] }));
-    this.set({ master: { ...this.state.master, gain } });
+    this.set({ master: { ...this.state.master, gain }, ...(record && this.state.dim ? { dim: false } : {}) });
     this.coalesced('master', { type: 'setMaster', aux, gain });
     if (final) this.flush('master');
   }
@@ -660,6 +685,36 @@ export class Bridge {
     clearTimeout(this.noticeTimer);
     this.set({ notice: skipped ? `Niet teruggezet: ${step.label} is intussen door iemand anders veranderd` : `Ongedaan: ${step.label}` });
     this.noticeTimer = setTimeout(() => this.set({ notice: undefined }), 3000);
+  }
+
+  // ---------------------------------------------------------------- DIM, groep-ON, IK, verzoeken
+
+  setDim(on: boolean) {
+    if (this.state.aux === undefined) return;
+    this.set({ dim: on });
+    this.raw({ type: 'setDim', aux: this.state.aux, on });
+  }
+
+  setGroupOn(id: string, on: boolean) {
+    if (this.state.aux === undefined) return;
+    this.set({ groups: this.state.groups.map((g) => (g.id === id ? { ...g, off: !on } : g)) });
+    this.raw({ type: 'setGroupOn', aux: this.state.aux, id, on });
+  }
+
+  /** Eigen kanaal ("IK") van deze telefoon; null = geen. */
+  pinChannel(ch: ChannelRef | null) {
+    const d = this.state.device;
+    if (d) this.set({ device: { ...d, pinned: ch && { type: ch.type, index: ch.index } } });
+    this.raw({ type: 'pinChannel', ch: ch && { type: ch.type, index: ch.index } });
+  }
+
+  requestEngineer(text: string) {
+    this.raw({ type: 'requestEngineer', text });
+  }
+
+  ackRequest(id: string) {
+    this.set({ requests: this.state.requests.filter((r) => r.id !== id) });
+    this.raw({ type: 'ackRequest', id });
   }
 
   defineGroup(group: { id?: string; name: string; members: ChannelRef[]; color?: string }) {

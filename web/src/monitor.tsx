@@ -27,6 +27,8 @@ function useLock(): [boolean, (v: boolean) => void] {
 function Monitor() {
   const s = useBridge(bridge);
   const [padLock, setPadLock] = useLock();
+  const [asking, setAsking] = useState(false);
+  const openRequest = s.requests.some((r) => !r.seen);
   const locked = !!s.device?.locked && s.role !== 'engineer';
   const aux = s.console?.auxes.find((a) => a.index === s.aux);
   const color = auxColor(s, s.aux);
@@ -52,6 +54,14 @@ function Monitor() {
           <span class="brand">LV1 Monitor</span>
         )}
         <span class="spacer" />
+        {s.aux !== undefined && <WakeKey />}
+        {s.aux !== undefined && s.device && (
+          <button class={`icon-key${openRequest ? ' lit' : ''}`} onClick={() => setAsking(true)} aria-label="Verzoek aan de engineer" title="Verzoek aan de engineer">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M4 5h16v11H9l-5 4z" />
+            </svg>
+          </button>
+        )}
         {s.aux !== undefined && (
           <button
             class="icon-key"
@@ -81,6 +91,7 @@ function Monitor() {
       ) : (
         <Musician s={s} locked={padLock} setLocked={setPadLock} />
       )}
+      {asking && <RequestSheet s={s} onClose={() => setAsking(false)} />}
     </div>
   );
 }
@@ -216,11 +227,19 @@ function TabBar({ tab, onTab, locked, setLocked }: { tab: Tab; onTab: (t: Tab) =
 /** Groepen naast elkaar als faders, de master vast rechts. */
 function GroupsView({ s, open, locked }: { s: AppState; open: (id: string) => void; locked: boolean }) {
   const compact = useCompact();
+  const [pick, setPick] = useState<string>();
+  const me = s.device?.pinned ? s.channels.find((c) => chKey(c) === chKey(s.device!.pinned!)) : undefined;
   return (
     <div class="strip-view">
       {s.groups.length > 0 && <p class="view-hint">Tik op een groepsnaam voor de losse kanalen</p>}
       <div class="groups-row">
         <div class="strip-scroll">
+          {me && (
+            <>
+              <ChannelStrip s={s} c={me} compact={compact} locked={locked} me picked={pick === chKey(me)} onPick={() => setPick(pick === chKey(me) ? undefined : chKey(me))} />
+              <span class="strip-divider" aria-hidden="true" />
+            </>
+          )}
           {s.groups.map((g) => (
             <Strip
               key={g.id}
@@ -229,12 +248,14 @@ function GroupsView({ s, open, locked }: { s: AppState; open: (id: string) => vo
               name={g.name}
               color={g.color ?? GROUP_COLOR}
               value={g.position}
+              off={g.off}
               compact={compact}
               disabled={locked}
               onName={() => open(g.id)}
               nameTitle="kanalen tonen"
               onChange={(db, final) => bridge.setGroup(g.id, db, final)}
-              button={{ label: 'OPEN', tone: 'open', title: `Kanalen van ${g.name}`, onPress: () => open(g.id) }}
+              button={groupOnKey(g)}
+              button2={{ label: '', tone: 'open', title: `Kanalen van ${g.name}`, onPress: () => open(g.id) }}
             />
           ))}
           {s.groups.length === 0 && (
@@ -248,8 +269,20 @@ function GroupsView({ s, open, locked }: { s: AppState; open: (id: string) => vo
           <MasterStrip s={s} locked={locked} />
         </div>
       </div>
+      <FineSheet s={s} k={pick} onClose={() => setPick(undefined)} />
     </div>
   );
+}
+
+/** ON-toets van een groep: alles uit, en weer aan wat eerst aan stond (de bridge onthoudt dat). */
+function groupOnKey(g: GroupState) {
+  return {
+    label: 'ON',
+    tone: 'on' as const,
+    lit: !g.off,
+    title: g.off ? `${g.name} weer aan` : `Hele groep ${g.name} uit`,
+    onPress: () => bridge.setGroupOn(g.id, !!g.off),
+  };
 }
 /** Lage schermen (telefoon liggend): kortere faders. */
 function useCompact(): boolean {
@@ -270,12 +303,14 @@ function homeColor(s: AppState, c: ChannelState): string | undefined {
   return g ? (g.color ?? GROUP_COLOR) : undefined;
 }
 
-function ChannelStrip({ s, c, compact, picked, onPick, locked }: { s: AppState; c: ChannelState; compact: boolean; picked: boolean; onPick: () => void; locked: boolean }) {
+const chTag = (c: ChannelState) => (c.type === 1 ? `GRP ${c.index + 1}` : c.type === 2 ? `FX ${c.index + 1}` : `CH ${c.index + 1}`);
+
+function ChannelStrip({ s, c, compact, picked, onPick, locked, me }: { s: AppState; c: ChannelState; compact: boolean; picked: boolean; onPick: () => void; locked: boolean; me?: boolean }) {
   const color = channelColor(s, c);
   return (
     <Strip
-      kind="channel"
-      tag={c.type === 1 ? `GRP ${c.index + 1}` : c.type === 2 ? `FX ${c.index + 1}` : `CH ${c.index + 1}`}
+      kind={me ? 'me' : 'channel'}
+      tag={me ? `IK · ${chTag(c)}` : chTag(c)}
       name={c.name}
       color={color}
       stripe={homeColor(s, c)}
@@ -312,6 +347,7 @@ function FineSheet({ s, k, onClose }: { s: AppState; k: string | undefined; onCl
     bridge.setGain(c, Math.max(-144, Math.min(10, Math.round((base + d) * 10) / 10)), true);
   };
   const before = opened.current.gain;
+  const isMe = !!s.device?.pinned && chKey(s.device.pinned) === chKey(c);
   return (
     <div class="sheet-backdrop" onClick={(e) => e.target === e.currentTarget && onClose()}>
       <section class="sheet" role="dialog" aria-label={`${c.name} fijn regelen`}>
@@ -347,6 +383,11 @@ function FineSheet({ s, k, onClose }: { s: AppState; k: string | undefined; onCl
           ))}
         </div>
         <Slider label="Pan" value={c.pan} min={-45} max={45} reset={0} centered format={fmtPan} onChange={(v, final) => bridge.setPan(c, Math.round(v * 10) / 10, final)} />
+        {s.device && (
+          <button class={`key sheet-me${isMe ? ' lit' : ''}`} aria-pressed={isMe} onClick={() => bridge.pinChannel(isMe ? null : c)}>
+            {isMe ? 'Dit is mijn kanaal (IK) · loslaten' : 'Dit is mijn kanaal (IK)'}
+          </button>
+        )}
         <div class="sheet-actions">
           <button class="key sheet-act" disabled={before === undefined || Math.abs(before - c.gain) < 0.05} onClick={() => before !== undefined && bridge.setGain(c, before, true)}>
             Terug naar {before === undefined ? '–' : fmtDb(before)}
@@ -383,7 +424,7 @@ function GroupStrips({ s, g, onBack, locked }: { s: AppState; g: GroupState; onB
         <span class="view-sub">{members.length === 1 ? '1 kanaal' : `${members.length} kanalen`}</span>
       </div>
       <div class="strip-scroll">
-        <Strip kind="group" tag="GROEP" name={g.name} color={color} value={g.position} compact={compact} selected disabled={locked} onChange={(db, final) => bridge.setGroup(g.id, db, final)} />
+        <Strip kind="group" tag="GROEP" name={g.name} color={color} value={g.position} off={g.off} compact={compact} selected disabled={locked} onChange={(db, final) => bridge.setGroup(g.id, db, final)} button={groupOnKey(g)} />
         <span class="strip-divider" aria-hidden="true" />
         {members.map((c) => (
           <ChannelStrip key={chKey(c)} s={s} c={c} compact={compact} locked={locked} picked={pick === chKey(c)} onPick={() => setPick(pick === chKey(c) ? undefined : chKey(c))} />
@@ -474,7 +515,134 @@ function MasterStrip({ s, locked }: { s: AppState; locked: boolean }) {
       disabled={locked}
       onChange={(db, final) => bridge.setMaster(db, final)}
       button={{ label: 'MUTE', tone: 'mute', lit: !!s.master.muted, onPress: () => bridge.setMute(!s.master.muted) }}
+      button2={{ label: 'DIM', tone: 'dim', lit: s.dim, title: s.dim ? 'DIM uit: terug naar het oude niveau' : 'DIM: 20 dB zachter', onPress: () => bridge.setDim(!s.dim) }}
     />
+  );
+}
+
+const REQUEST_PRESETS = ['Meer mij', 'Minder mij', 'Graag even langskomen', 'Het rondzingt', 'Alles te hard', 'Ik hoor niets'];
+
+/** Verzoek aan de engineer: snelle keuzes of een eigen tekst. De engineer ziet het in de admin. */
+function RequestSheet({ s, onClose }: { s: AppState; onClose: () => void }) {
+  const [text, setText] = useState('');
+  const mine = s.requests.at(-1);
+  const send = (t: string) => {
+    const v = t.trim();
+    if (!v) return;
+    bridge.requestEngineer(v);
+    setText('');
+  };
+  useEffect(() => {
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    addEventListener('keydown', esc);
+    return () => removeEventListener('keydown', esc);
+  }, []);
+  return (
+    <div class="sheet-backdrop" onClick={(e) => e.target === e.currentTarget && onClose()}>
+      <section class="sheet" role="dialog" aria-label="Verzoek aan de engineer">
+        <span class="sheet-grip" aria-hidden="true" />
+        <div class="sheet-head">
+          <span class="sheet-title">
+            <b>Verzoek aan de engineer</b>
+            <span>Komt binnen in de admin, met je naam en mix</span>
+          </span>
+          <button class="sheet-close" onClick={onClose} aria-label="Sluiten">
+            ×
+          </button>
+        </div>
+        {mine && (
+          <p class={`request-status${mine.seen ? ' seen' : ''}`} role="status">
+            {mine.seen ? 'Gezien door de engineer: ' : 'Verstuurd, nog niet gezien: '}
+            <b>{mine.text}</b>
+          </p>
+        )}
+        <div class="request-presets">
+          {REQUEST_PRESETS.map((t) => (
+            <button key={t} class="key sheet-act" onClick={() => send(t)}>
+              {t}
+            </button>
+          ))}
+        </div>
+        <form
+          class="request-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            send(text);
+          }}
+        >
+          <input
+            type="text"
+            maxLength={80}
+            placeholder="Eigen tekst, bijv. meer gitaar"
+            value={text}
+            onInput={(e) => setText((e.target as HTMLInputElement).value)}
+            aria-label="Eigen verzoek"
+          />
+          <button class="key sheet-act" type="submit" disabled={!text.trim()}>
+            Stuur
+          </button>
+        </form>
+      </section>
+    </div>
+  );
+}
+
+/**
+ * Scherm aan (Wake Lock). Werkt alleen via HTTPS; de browser laat de vergrendeling los als de
+ * app naar de achtergrond gaat, dus bij terugkomen vragen we hem opnieuw.
+ */
+function WakeKey() {
+  const supported = 'wakeLock' in navigator;
+  const [want, setWant] = useState(() => localStorage.getItem('lv1.wake') === '1');
+  const [held, setHeld] = useState(false);
+  const [msg, setMsg] = useState<string>();
+  useEffect(() => {
+    if (!want || !supported || !isSecureContext) return;
+    let lock: WakeLockSentinel | undefined;
+    let gone = false;
+    const take = async () => {
+      if (document.visibilityState !== 'visible' || (lock && !lock.released)) return;
+      try {
+        lock = await navigator.wakeLock.request('screen');
+        if (gone) return void lock.release();
+        setHeld(true);
+        lock.addEventListener('release', () => setHeld(false));
+      } catch {
+        setHeld(false);
+      }
+    };
+    void take();
+    document.addEventListener('visibilitychange', take);
+    return () => {
+      gone = true;
+      document.removeEventListener('visibilitychange', take);
+      void lock?.release();
+      setHeld(false);
+    };
+  }, [want]);
+  const toggle = () => {
+    if (!isSecureContext || !supported) {
+      setMsg(isSecureContext ? 'Deze browser kan het scherm niet aan houden.' : 'Scherm aan werkt alleen via de beveiligde verbinding (https). Zie /setup.');
+      setTimeout(() => setMsg(undefined), 5000);
+      return;
+    }
+    localStorage.setItem('lv1.wake', want ? '0' : '1');
+    setWant(!want);
+  };
+  return (
+    <>
+      <button class={`icon-key${want && held ? ' lit' : ''}`} onClick={toggle} aria-pressed={want} aria-label="Scherm aan houden" title={want ? 'Scherm blijft aan (tik om uit te zetten)' : 'Scherm aan houden tijdens de show'}>
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="4" />
+          <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
+        </svg>
+      </button>
+      {msg && (
+        <div class="toast-float" role="status">
+          {msg} {!isSecureContext && <a href="/setup">Uitleg</a>}
+        </div>
+      )}
+    </>
   );
 }
 

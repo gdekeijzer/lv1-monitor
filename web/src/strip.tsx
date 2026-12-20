@@ -7,7 +7,7 @@
 import { Fader, fmtDb } from './fader.tsx';
 import { textOn } from './mixer.tsx';
 
-export type StripKind = 'channel' | 'group' | 'master';
+export type StripKind = 'channel' | 'group' | 'master' | 'me';
 
 export interface StripButton {
   label: string;
@@ -36,6 +36,8 @@ export interface StripProps {
   onName?: () => void;
   nameTitle?: string;
   button?: StripButton;
+  /** Tweede toets naast de eerste (bijv. MUTE + DIM, ON + open). Beide worden dan smaller. */
+  button2?: StripButton;
   /** Faders vast (slot). */
   disabled?: boolean;
   compact?: boolean;
@@ -54,7 +56,23 @@ export function Strip(p: StripProps) {
     </>
   );
   const nameStyle = { '--scribble': p.color, '--scribble-text': ink };
-  const b = p.button;
+  const key = (b: StripButton, half: boolean) => (
+    <button
+      class={`key ustrip-key tone-${b.tone}${b.lit ? ' lit' : ''}${b.tone === 'on' ? ' on-key' : ''}${b.tone === 'mute' ? ' mute-key' : ''}${half ? ' half' : ''}`}
+      aria-pressed={b.tone === 'open' ? undefined : !!b.lit}
+      aria-label={b.label ? undefined : b.title}
+      title={b.title}
+      onClick={b.onPress}
+      disabled={p.disabled && b.tone !== 'open' && b.tone !== 'dim'}
+    >
+      {b.label}
+      {b.tone === 'open' && (
+        <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
+          <path d="M3 1.5 6.5 5 3 8.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+        </svg>
+      )}
+    </button>
+  );
   return (
     <div class={cls} style={p.stripe ? { '--stripe': p.stripe } : undefined}>
       {p.stripe && <span class="ustrip-stripe" aria-hidden="true" />}
@@ -67,21 +85,13 @@ export function Strip(p: StripProps) {
           {nameInner}
         </div>
       )}
-      {b ? (
-        <button
-          class={`key ustrip-key tone-${b.tone}${b.lit ? ' lit' : ''}${b.tone === 'on' ? ' on-key' : ''}${b.tone === 'mute' ? ' mute-key' : ''}`}
-          aria-pressed={b.tone === 'open' ? undefined : !!b.lit}
-          title={b.title}
-          onClick={b.onPress}
-          disabled={p.disabled && b.tone !== 'open' && b.tone !== 'dim'}
-        >
-          {b.label}
-          {b.tone === 'open' && (
-            <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
-              <path d="M3 1.5 6.5 5 3 8.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
-            </svg>
-          )}
-        </button>
+      {p.button && p.button2 ? (
+        <div class="ustrip-keys">
+          {key(p.button, true)}
+          {key(p.button2, true)}
+        </div>
+      ) : p.button ? (
+        key(p.button, false)
       ) : (
         <span class="ustrip-key-gap" aria-hidden="true" />
       )}

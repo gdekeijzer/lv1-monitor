@@ -4,7 +4,7 @@
  */
 import http from 'node:http';
 import https from 'node:https';
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import type { AddressInfo } from 'node:net';
@@ -27,6 +27,7 @@ import {
   type ClientMessage,
   type ConsoleInfo,
   type DeviceInfo,
+  type EngineerRequest,
   type GroupState,
   type Role,
   type ShowInfo,
@@ -91,6 +92,11 @@ const MAX_AUX = 64;
 const MAX_BAD_LOGINS = 5;
 const DEVICE_ID = /^[A-Za-z0-9-]{8,64}$/;
 const MAX_NAME = 40;
+/** DIM: zoveel dB zachter. */
+const DIM_DB = 20;
+const REQUEST_GAP_MS = 10_000;
+const MAX_REQUEST_TEXT = 80;
+const MAX_OPEN_REQUESTS = 50;
 
 /** Vergelijking in constante tijd (via hashes, zodat de lengte niets verraadt). */
 function samePin(a: string, b: string): boolean {
@@ -131,6 +137,13 @@ export class BridgeServer {
     for (const s of this.sessions) if (s.watchBridge && s.role === 'engineer') this.send(s, { type: 'log', entry: e });
   };
   /** Lopende profieltoepassing per aux (gedoseerd versturen). */
+  /** DIM aan: aux → masterniveau van ervoor. */
+  private readonly dims = new Map<number, number>();
+  /** Groep uit: "aux|groep" → kanalen die aan stonden. */
+  private readonly groupOff = new Map<string, ChannelRef[]>();
+  /** Open verzoeken aan de engineer (niet bewaard) en wanneer elk apparaat het laatst vroeg. */
+  private readonly requests = new Map<string, EngineerRequest>();
+  private readonly lastRequest = new Map<string, number>();
   private readonly applying = new Map<number, ReturnType<typeof setTimeout>>();
 
   constructor(opts: BridgeServerOptions) {
@@ -418,7 +431,12 @@ export class BridgeServer {
       }
       case 'setMaster': {
         const { aux, client } = this.ready(s, m.aux);
-        if (m.gain !== undefined) this.mark(s, aux, 'master', ''), this.must(client.setMasterGain(num(m.gain, 'gain')));
+        if (m.gain !== undefined) {
+          this.mark(s, aux, 'master', '');
+          this.must(client.setMasterGain(num(m.gain, 'gain')));
+          // Zelf aan de master schuiven tijdens DIM: DIM vervalt, het nieuwe niveau blijft.
+          if (this.dims.delete(aux)) this.toSubscribers(aux, { type: 'dim', aux, on: false });
+        }
         if (m.muted !== undefined) this.mark(s, aux, 'mute', ''), this.must(client.setMasterMute(bool(m.muted, 'muted')));
         return;
       }
@@ -450,6 +468,7 @@ export class BridgeServer {
         this.requireEngineer(s);
         const aux = this.subscribed(s, m.aux);
         if (!this.store.remove(aux, String(m.id))) throw new BadRequest(`onbekende groep '${m.id}'`);
+        this.groupOff.delete(`${aux}|${String(m.id)}`);
         this.movers.get(aux)?.forget(String(m.id));
         this.toSubscribers(aux, { type: 'groups', aux, groups: this.groupStates(aux) });
         this.showsChanged();
@@ -459,6 +478,7 @@ export class BridgeServer {
         this.requireEngineer(s);
         s.watchDevices = true;
         this.send(s, { type: 'devices', devices: this.deviceInfos() });
+        for (const request of this.requests.values()) this.send(s, { type: 'request', request });
         return;
       }
       case 'setDevice': {
@@ -602,6 +622,7 @@ export class BridgeServer {
         if (!p) throw new BadRequest('onbekend profiel');
         // Groepen vervangen; een lopend gebaar op deze aux vervalt.
         this.store.setAux(aux, p.groups);
+        this.forgetGroupOff(aux);
         this.movers.get(aux)?.dispose();
         this.movers.delete(aux);
         this.toSubscribers(aux, { type: 'groups', aux, groups: this.groupStates(aux) });
@@ -635,9 +656,99 @@ export class BridgeServer {
         this.pool.get(aux)?.flush();
         return;
       }
+      case 'setDim': {
+        const { aux, client } = this.ready(s, m.aux);
+        const on = bool(m.on, 'on');
+        if (on !== this.dims.has(aux)) {
+          if (on) {
+            const before = client.state.master.db;
+            if (before === undefined) throw new BadRequest('het masterniveau is nog niet bekend');
+            this.must(client.setMasterGain(Math.max(-144, before - DIM_DB)));
+            this.dims.set(aux, before);
+          } else {
+            const before = this.dims.get(aux)!;
+            this.dims.delete(aux);
+            this.must(client.setMasterGain(before));
+          }
+          client.flush();
+        }
+        this.toSubscribers(aux, { type: 'dim', aux, on });
+        return;
+      }
+      case 'setGroupOn': {
+        const { aux, client } = this.ready(s, m.aux);
+        const g = this.group(aux, m.id);
+        const on = bool(m.on, 'on');
+        const key = `${aux}|${g.id}`;
+        if (!on && !this.groupOff.has(key)) {
+          const wasOn = g.members.filter((ch) => client.state.channels.get(channelKey(ch))?.on);
+          for (const ch of wasOn) this.must(client.setSendOn(ch, false));
+          this.groupOff.set(key, wasOn);
+        } else if (on && this.groupOff.has(key)) {
+          const list = this.groupOff.get(key)!;
+          this.groupOff.delete(key);
+          for (const ch of list) this.must(client.setSendOn(ch, true));
+        }
+        client.flush();
+        this.toSubscribers(aux, { type: 'groups', aux, groups: this.groupStates(aux) });
+        return;
+      }
+      case 'pinChannel': {
+        if (!s.device) throw new BadRequest('meld dit apparaat eerst aan (identify)');
+        const ch = m.ch === null ? null : channel(m.ch);
+        if (!this.devices.update(s.device, { pinned: ch })) throw new BadRequest('onbekend apparaat');
+        for (const x of this.sessions) if (x.device === s.device) this.sendDevice(x);
+        return;
+      }
+      case 'requestEngineer': {
+        if (!s.device) throw new BadRequest('meld dit apparaat eerst aan (identify)');
+        if (typeof m.text !== 'string') throw new BadRequest('text moet een tekst zijn');
+        const text = m.text.replace(/\s+/g, ' ').trim().slice(0, MAX_REQUEST_TEXT);
+        if (!text) throw new BadRequest('het verzoek is leeg');
+        const now = Date.now();
+        const last = this.lastRequest.get(s.device);
+        if (last !== undefined && now - last < REQUEST_GAP_MS) throw new BadRequest('even wachten: één verzoek per 10 seconden');
+        const engineers = [...this.sessions].filter((x) => x.watchDevices && x.role === 'engineer');
+        if (!engineers.length) throw new BadRequest('de engineer is nu niet online');
+        this.lastRequest.set(s.device, now);
+        const d = this.devices.get(s.device);
+        const aux = d?.aux ?? [...s.subs][0] ?? null;
+        const request: EngineerRequest = {
+          id: randomBytes(6).toString('hex'),
+          device: s.device,
+          deviceName: d?.name ?? 'Apparaat',
+          aux,
+          ...(aux !== null ? { auxName: this.consoleInfo().auxes.find((a) => a.index === aux)?.name ?? `Aux ${aux + 1}` } : {}),
+          text,
+          at: now,
+        };
+        this.requests.set(request.id, request);
+        while (this.requests.size > MAX_OPEN_REQUESTS) this.requests.delete(this.requests.keys().next().value!);
+        this.log(`verzoek van "${request.deviceName}"${request.auxName ? ` (${request.auxName})` : ''}: ${text}`);
+        this.toRequestParties(request.device, { type: 'request', request });
+        return;
+      }
+      case 'ackRequest': {
+        this.requireEngineer(s);
+        const r = this.requests.get(String(m.id));
+        if (!r) return; // al gezien door een andere engineer
+        this.requests.delete(r.id);
+        this.toRequestParties(r.device, { type: 'requestAck', id: r.id });
+        return;
+      }
       default:
         throw new BadRequest(`onbekend berichttype '${(m as { type?: unknown }).type}'`);
     }
+  }
+
+  /** Groepen van deze aux vervangen: "groep uit" van de oude groepen vervalt (kanalen blijven zoals ze zijn). */
+  private forgetGroupOff(aux: number) {
+    for (const k of [...this.groupOff.keys()]) if (k.startsWith(`${aux}|`)) this.groupOff.delete(k);
+  }
+
+  /** Engineers die meekijken plus de sessies van het apparaat dat het verzoek stuurde. */
+  private toRequestParties(device: string, msg: ServerMessage) {
+    for (const x of this.sessions) if ((x.watchDevices && x.role === 'engineer') || x.device === device) this.send(x, msg);
   }
 
   private requireEngineer(s: Session) {
@@ -686,7 +797,7 @@ export class BridgeServer {
   private sendDevice(s: Session) {
     const d = s.device ? this.devices.get(s.device) : undefined;
     if (!d) return;
-    this.send(s, { type: 'device', id: d.id, name: d.name, aux: d.aux, locked: this.restricted(s) && d.aux !== null });
+    this.send(s, { type: 'device', id: d.id, name: d.name, aux: d.aux, locked: this.restricted(s) && d.aux !== null, pinned: d.pinned ?? null });
   }
 
   private deviceInfos(): DeviceInfo[] {
@@ -709,6 +820,7 @@ export class BridgeServer {
   private loadShow(show: Show) {
     // Groepen vervangen; lopende gebaren op die auxen vervallen.
     for (const aux of this.store.replaceAll(show.groups)) {
+      this.forgetGroupOff(aux);
       this.movers.get(aux)?.dispose();
       this.movers.delete(aux);
       this.toSubscribers(aux, { type: 'groups', aux, groups: this.groupStates(aux) });
@@ -863,7 +975,11 @@ export class BridgeServer {
 
   private groupStates(aux: number): GroupState[] {
     const mover = this.movers.get(aux);
-    return this.store.list(aux).map((g) => ({ ...g, position: mover?.position(g.id) ?? 0 }));
+    return this.store.list(aux).map((g) => ({
+      ...g,
+      position: mover?.position(g.id) ?? 0,
+      ...(this.groupOff.has(`${aux}|${g.id}`) ? { off: true } : {}),
+    }));
   }
 
   // ---------------------------------------------------------------- uitgaand
@@ -922,6 +1038,7 @@ export class BridgeServer {
       status,
       snapshot: status === 'ready' ? client!.state.snapshot() : undefined,
       groups: this.groupStates(aux),
+      dim: this.dims.has(aux),
     };
   }
 

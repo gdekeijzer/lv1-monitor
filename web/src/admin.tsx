@@ -113,6 +113,7 @@ function Admin() {
         ))}
       </nav>
       <Toasts s={s} />
+      <Requests s={s} />
       <div class="admin-body">
         {tab === 'mix' && <MixTab s={s} onEditGroup={(id) => ((openGroupId = id), setTab('groups'))} />}
         {tab === 'groups' && <GroupsTab s={s} />}
@@ -122,6 +123,33 @@ function Admin() {
         {tab === 'bridge' && <BridgeTab s={s} />}
       </div>
     </div>
+  );
+}
+
+/** Verzoeken van muzikanten ("meer gitaar, graag"). Afvinken laat de telefoon zien dat het gezien is. */
+function Requests({ s }: { s: AppState }) {
+  if (!s.requests.length) return null;
+  return (
+    <section class="requests" aria-label="Verzoeken van muzikanten" aria-live="polite">
+      {s.requests.map((r) => (
+        <div class="request" key={r.id}>
+          <span class="request-from">
+            <b>{r.deviceName}</b>
+            {r.auxName ? ` · ${r.auxName}` : ''}
+            <small>{new Date(r.at).toLocaleTimeString('nl-NL', { hour: '2-digit', minute: '2-digit' })}</small>
+          </span>
+          <span class="request-text">{r.text}</span>
+          {r.aux !== null && r.aux !== s.aux && (
+            <button class="btn" onClick={() => bridge.selectAux(r.aux!)}>
+              Naar mix
+            </button>
+          )}
+          <button class="btn primary" onClick={() => bridge.ackRequest(r.id)}>
+            Gezien
+          </button>
+        </div>
+      ))}
+    </section>
   );
 }
 

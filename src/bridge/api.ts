@@ -73,6 +73,16 @@ export type ClientMessage = Req &
     | { type: 'setGroup'; aux: number; id: string; value: number }
     /** Loslaten; anders eindigt het gebaar na 500 ms zonder beweging. */
     | { type: 'endGroup'; aux: number; id: string }
+    /** DIM: master 20 dB zachter; uit zet de stand van ervoor terug. Master verschuiven beëindigt DIM. */
+    | { type: 'setDim'; aux: number; on: boolean }
+    /** Groep uit: alle kanalen van de groep uit; aan: alleen de kanalen die eerst aan stonden weer aan. */
+    | { type: 'setGroupOn'; aux: number; id: string; on: boolean }
+    /** Eigen kanaal ("IK") van dit apparaat; null = geen. Na identify. */
+    | { type: 'pinChannel'; ch: ChannelRef | null }
+    /** Verzoek aan de engineer (korte tekst). Hooguit één per 10 s per apparaat. */
+    | { type: 'requestEngineer'; text: string }
+    /** Alleen engineer: verzoek gezien. */
+    | { type: 'ackRequest'; id: string }
   );
 
 export interface ConsoleInfo {
@@ -127,6 +137,18 @@ export interface ProfileInfo {
 
 export interface GroupState extends GroupDef {
   position: number;
+  /** Groep staat uit (setGroupOn false). */
+  off?: boolean;
+}
+
+export interface EngineerRequest {
+  id: string;
+  device: string;
+  deviceName: string;
+  aux: number | null;
+  auxName?: string;
+  text: string;
+  at: number;
 }
 
 export type ServerMessage =
@@ -135,7 +157,8 @@ export type ServerMessage =
   | { type: 'hello'; protocol: number; console: ConsoleInfo; role: Role; pinRequired: boolean; httpsPort?: number }
   | { type: 'role'; role: Role }
   /** Dit apparaat: naam en aux. `locked`: als muzikant vast aan `aux` (alleen engineer wisselt). */
-  | { type: 'device'; id: string; name: string; aux: number | null; locked: boolean }
+  /** `pinned`: eigen kanaal ("IK") van dit apparaat. */
+  | { type: 'device'; id: string; name: string; aux: number | null; locked: boolean; pinned?: ChannelRef | null }
   | { type: 'devices'; devices: DeviceInfo[] }
   /** `dirty`: groepen of koppelingen wijken af van de actieve show. */
   | { type: 'shows'; shows: ShowInfo[]; active: string | null; dirty: boolean }
@@ -149,7 +172,11 @@ export type ServerMessage =
   /** Mededeling voor de gebruiker (geen fout). */
   | { type: 'notice'; message: string }
   | { type: 'console'; console: ConsoleInfo }
-  | { type: 'state'; aux: number; status: Lv1Status; snapshot?: MixSnapshot; groups: GroupState[] }
+  | { type: 'state'; aux: number; status: Lv1Status; snapshot?: MixSnapshot; groups: GroupState[]; dim?: boolean }
+  | { type: 'dim'; aux: number; on: boolean }
+  /** Naar de engineer (na listDevices) en naar het apparaat dat het stuurde. */
+  | { type: 'request'; request: EngineerRequest }
+  | { type: 'requestAck'; id: string }
   | { type: 'status'; aux: number; status: Lv1Status; detail?: string }
   | { type: 'send'; aux: number; channel: ChannelState }
   | { type: 'channels'; aux: number; channels: ChannelState[] }

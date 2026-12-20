@@ -6,6 +6,7 @@
  */
 import { readFileSync, renameSync, writeFileSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
+import type { ChannelRef } from '../protocol/messages.ts';
 
 export interface DeviceRecord {
   id: string;
@@ -13,6 +14,8 @@ export interface DeviceRecord {
   /** null = los, mag zelf een mix kiezen. */
   aux: number | null;
   lastSeen: number;
+  /** Eigen kanaal ("IK") van de muzikant op deze telefoon. */
+  pinned?: ChannelRef | null;
 }
 
 const MAX_DEVICES = 500;
@@ -56,11 +59,15 @@ export class DeviceStore {
     return d;
   }
 
-  update(id: string, patch: { name?: string; aux?: number | null }): DeviceRecord | undefined {
+  update(id: string, patch: { name?: string; aux?: number | null; pinned?: ChannelRef | null }): DeviceRecord | undefined {
     const d = this.devices.get(id);
     if (!d) return undefined;
     if (patch.name !== undefined) d.name = patch.name;
     if (patch.aux !== undefined) d.aux = patch.aux;
+    if (patch.pinned !== undefined) {
+      if (patch.pinned === null) delete d.pinned;
+      else d.pinned = patch.pinned;
+    }
     this.save();
     return d;
   }
