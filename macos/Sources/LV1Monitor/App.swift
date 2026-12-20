@@ -50,7 +50,18 @@ struct AppCommands: Commands {
   @Environment(\.openWindow) private var openWindow
 
   var body: some Commands {
-    CommandGroup(replacing: .newItem) {}
+    CommandGroup(replacing: .newItem) {
+      Button("Nieuwe groep…") { model.tab = .mixer; model.newGroup() }
+        .keyboardShortcut("n", modifiers: .command)
+        .disabled(model.client.aux == nil)
+    }
+    CommandGroup(before: .toolbar) {
+      ForEach(Array(MainTab.allCases.enumerated()), id: \.element) { i, t in
+        Button(t.rawValue) { model.tab = t }
+          .keyboardShortcut(KeyEquivalent(Character(String(i + 1))), modifiers: [.command, .option])
+      }
+      Divider()
+    }
     CommandGroup(after: .appSettings) {
       Button(model.process.isActive ? "Stop lokale bridge" : "Start lokale bridge") { model.toggleLocal() }
         .keyboardShortcut("b", modifiers: [.command, .shift])
@@ -71,6 +82,11 @@ struct AppCommands: Commands {
         .keyboardShortcut("]", modifiers: .command)
         .disabled(auxes.isEmpty)
       Divider()
+      Button("EQ…") { model.tab = .mixer; model.showEq.toggle() }
+        .keyboardShortcut("e", modifiers: .command)
+        .disabled(model.client.aux == nil)
+      Button("Naam en kleur…") { if let a = model.currentAux { model.mixLabelDraft = MixLabelDraft(a) } }
+        .disabled(model.client.aux == nil)
       Button((model.client.master.muted ?? false) ? "Mute uit" : "Mute mix") {
         model.client.setMute(!(model.client.master.muted ?? false))
       }

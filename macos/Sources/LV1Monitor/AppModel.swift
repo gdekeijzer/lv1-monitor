@@ -4,6 +4,62 @@ import Observation
 
 enum BridgeSource: String { case local, network }
 
+/** Tabbladen van het hoofdvenster: de mixer en de beheerkant (voorheen de admin). */
+enum MainTab: String, CaseIterable, Identifiable {
+  case mixer = "Mixer"
+  case shows = "Shows"
+  case profiles = "Profielen"
+  case devices = "Telefoons"
+  case bridge = "Bridge"
+  var id: String { rawValue }
+}
+
+/** Groep in bewerking (nieuw of bestaand). */
+@MainActor @Observable
+final class GroupDraft: Identifiable {
+  let id = UUID()
+  var groupId: String?
+  var name: String
+  var color: String?
+  var members: Set<String>
+
+  init(_ g: GroupState? = nil) {
+    groupId = g?.id
+    name = g?.name ?? ""
+    color = g?.color
+    members = Set(g?.members.map(\.key) ?? [])
+  }
+}
+
+/** Mixnaam en -kleur in bewerking. */
+@MainActor @Observable
+final class MixLabelDraft: Identifiable {
+  let id = UUID()
+  let aux: Int
+  let consoleName: String
+  var name: String
+  var color: String?
+
+  init(_ a: AuxInfo) {
+    aux = a.index
+    consoleName = a.consoleName ?? a.name
+    name = a.name
+    color = a.color
+  }
+}
+
+/** Ja/nee-vraag (verwijderen, show laden …). */
+@MainActor
+func confirm(_ title: String, _ message: String = "", ok: String = "OK", destructive: Bool = false) -> Bool {
+  let alert = NSAlert()
+  alert.messageText = title
+  alert.informativeText = message
+  alert.addButton(withTitle: ok)
+  alert.addButton(withTitle: "Annuleer")
+  if destructive { alert.buttons.first?.hasDestructiveAction = true }
+  return alert.runModal() == .alertFirstButtonReturn
+}
+
 /** Instellingen (⌘,), bewaard in UserDefaults. */
 @MainActor @Observable
 final class AppSettings {
@@ -67,6 +123,35 @@ final class AppModel {
 
   /** Gekozen groep in het hoofdvenster; nil = alle kanalen. */
   var selectedGroup: String?
+  var tab: MainTab = .mixer
+  var groupDraft: GroupDraft?
+  var mixLabelDraft: MixLabelDraft?
+  var showEq = false
+
+  func newGroup() { groupDraft = GroupDraft() }
+  func editGroup(_ g: GroupState) { groupDraft = GroupDraft(g) }
+
+  func saveGroup(_ d: GroupDraft) {
+    let name = d.name.trimmingCharacters(in: .whitespaces)
+    guard !name.isEmpty else { return }
+    // Volgorde van de console aanhouden, niet die van het aanklikken.
+    let members = client.channels.filter { d.members.contains($0.id) }.map(\.ref)
+    client.defineGroup(id: d.groupId, name: name, members: members, color: d.color)
+    groupDraft = nil
+  }
+
+  func deleteGroup(_ g: GroupState) {
+    guard confirm("Groep \"\(g.name)\" verwijderen?", "De kanalen zelf blijven staan.", ok: "Verwijder", destructive: true) else { return }
+    client.deleteGroup(g.id)
+    if selectedGroup == g.id { selectedGroup = nil }
+    groupDraft = nil
+  }
+
+  func saveMixLabel(_ d: MixLabelDraft) {
+    let n = d.name.trimmingCharacters(in: .whitespaces)
+    client.setAuxLabel(d.aux, name: .some(n.isEmpty || n == d.consoleName ? nil : n), color: .some(d.color))
+    mixLabelDraft = nil
+  }
   private var launched = false
 
   init() {

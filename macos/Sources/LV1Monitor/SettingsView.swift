@@ -227,7 +227,7 @@ struct GeneralSettings: View {
           Button("Open monitor-app") { model.openMonitor() }
         }
       } footer: {
-        Text("Groepen, kleuren, shows, profielen, telefoons en EQ beheer je voorlopig in de admin (⇧⌘A).")
+        Text("Alles van de admin zit ook in deze app (tabbladen Shows, Profielen, Telefoons, Bridge). De admin in de browser blijft werken, bijvoorbeeld op een iPad.")
           .font(.caption).foregroundColor(.secondary)
       }
       Section {

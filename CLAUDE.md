@@ -115,7 +115,7 @@ desktop/               Electron-app (Bridge + Admin): main.ts (bundel via esbuil
                        preload.cjs, launcher.html/js/css (startscherm). `npm run desktop`.
 macos/                 Native macOS-app (SwiftUI, gekozen 2026-12-20): Package.swift, Sources/LV1Monitor/
                        (BridgeClient = ws als engineer, BridgeProcess = Node-bridge in de app,
-                       Discovery = Bonjour via NWBrowser, MainView, Controls = fader/pan/toetsen,
+                       Discovery = Bonjour via NWBrowser, MainView, Editors, AdminViews, Controls = fader/pan/toetsen,
                        SettingsView = ⌘,). build.sh maakt de .app (npm run mac). Alleen Command Line
                        Tools: SwiftUI's @State-macro werkt dan niet, gebruik @StateObject/@Observable.
 src/cli.ts             test-CLI: `node src/cli.ts scan <ip>` / `node src/cli.ts connect <ip>`
@@ -146,6 +146,9 @@ Plan: docs/plan-iteratie-3.md. Gebouwd (alleen tegen de nep-LV1 getest):
   netwerk; ⌘, voor instellingen. LV1_EXIT_WITH_PARENT laat de bridge stoppen als stdin sluit.
 - Bugfix bridge: een groepsbeweging direct na een fader ging uit van het oude niveau (de LV1
   meldt pas later terug). Nu telt 2 s lang het zelf verstuurde niveau (Lv1Client.sendGain).
+- Daarna (zelfde dag): de hele admin in de app (MainView = mixbalk + tabbladen, Editors =
+  groepseditor/mixnaam/EQ, AdminViews = shows/profielen/telefoons/bridge). Kanalen in rijen
+  naar de vensterhoogte, faders 230–320 pt. Alleen tegen de nep-LV1 getest.
 
 ## Fase 2: PWA
 - Gekozen: Preact + Vite (2026-12-08). Bridge serveert web/dist.

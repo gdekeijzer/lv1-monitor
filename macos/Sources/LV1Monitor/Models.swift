@@ -214,3 +214,69 @@ func inkOn(_ hex: String) -> Color {
   let lum = 0.2126 * r + 0.7152 * g + 0.0722 * b
   return lum > 0.45 ? Color(hex: "#111111") : .white
 }
+
+// MARK: - Admin (EQ, shows, profielen, telefoons)
+
+struct EqBand: Codable, Equatable {
+  var freq: Double?
+  var gain: Double?
+  var q: Double?
+  var on: Bool?
+}
+
+struct DeviceInfo: Codable, Identifiable, Equatable {
+  var id: String
+  var name: String
+  var aux: Int?
+  var lastSeen: Double
+  var online: Bool
+}
+
+struct ShowInfo: Codable, Identifiable, Equatable {
+  var id: String
+  var name: String
+  var updated: Double
+  var groups: Int
+  var devices: Int
+}
+
+struct ProfileInfo: Codable, Identifiable, Equatable {
+  var id: String
+  var name: String
+  var updated: Double
+  var fromAux: Int
+  var groups: Int
+  var channelsOn: Int
+}
+
+struct EqMsg: Decodable { var aux: Int; var band: Int; var values: EqBand }
+struct DevicesMsg: Decodable { var devices: [DeviceInfo] }
+struct ShowsMsg: Decodable { var shows: [ShowInfo]; var active: String?; var dirty: Bool }
+struct ProfilesMsg: Decodable { var profiles: [ProfileInfo] }
+struct SnapshotEq: Decodable { var eq: [String: EqBand]? }
+struct StateEqMsg: Decodable { var snapshot: SnapshotEq? }
+
+/** "3 min geleden" enz. */
+func ago(_ ms: Double) -> String {
+  let min = Int(((Date().timeIntervalSince1970 * 1000 - ms) / 60000).rounded())
+  if min < 1 { return "zojuist" }
+  if min < 60 { return "\(min) min geleden" }
+  let h = Int((Double(min) / 60).rounded())
+  return h < 48 ? "\(h) uur geleden" : "\(Int((Double(h) / 24).rounded())) dagen geleden"
+}
+
+func fmtHz(_ hz: Double) -> String {
+  hz >= 1000 ? String(format: hz >= 10000 ? "%.0f kHz" : "%.1f kHz", hz / 1000) : String(format: "%.0f Hz", hz)
+}
+
+/** Naam van een kanaalsoort. */
+func typeName(_ type: Int) -> String {
+  switch type {
+  case 1: return "Groepsbussen"
+  case 2: return "FX-returns"
+  default: return "Ingangen"
+  }
+}
+
+/** Kleurnamen bij Theme.palette (voor menu's). */
+let paletteNames = ["Rood", "Paars", "Oranje", "Blauw", "Groen", "Geel", "Roze", "Cyaan"]

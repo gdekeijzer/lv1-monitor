@@ -20,6 +20,12 @@ final class BridgeClient {
   private(set) var channels: [ChannelState] = []
   private(set) var master = MasterState()
   private(set) var groups: [GroupState] = []
+  private(set) var eq: [Int: EqBand] = [:]
+  private(set) var devices: [DeviceInfo] = []
+  private(set) var shows: [ShowInfo] = []
+  private(set) var activeShow: String?
+  private(set) var showDirty = false
+  private(set) var profiles: [ProfileInfo] = []
   private(set) var channelColors: [String: String] = [:]
   private(set) var bridgeStatus: BridgeStatus?
   private(set) var logs: [LogEntry] = []
@@ -37,7 +43,7 @@ final class BridgeClient {
   private var generation = 0
   private var retry = 0
   private var subscribed = false
-  private var warm: [Int] = []
+  private(set) var warm: [Int] = []
   private struct Pending { var msg: [String: Any]; var last: Date; var scheduled: Bool }
   private var pending: [String: Pending] = [:]
 
@@ -61,6 +67,9 @@ final class BridgeClient {
     console = nil
     bridgeStatus = nil
     logs = []
+    devices = []
+    shows = []
+    profiles = []
     subscribed = false
     warm = []
     pending = [:]
@@ -159,6 +168,9 @@ final class BridgeClient {
       if let s = m.snapshot {
         channels = s.channels.filter { $0.type <= 2 }
         master = MasterState(gain: s.master.db, muted: s.master.muted)
+        var bands: [Int: EqBand] = [:]
+        for (k, v) in decode(StateEqMsg.self, data)?.snapshot?.eq ?? [:] { if let i = Int(k) { bands[i] = v } }
+        eq = bands
       }
     case "status":
       if let m = decode(StatusMsg.self, data), m.aux == aux { auxStatus = m.status }
@@ -174,6 +186,18 @@ final class BridgeClient {
     case "group":
       guard let m = decode(GroupMsg.self, data), m.aux == aux else { return }
       if let i = groups.firstIndex(where: { $0.id == m.id }) { groups[i].position = m.position }
+    case "eq":
+      if let m = decode(EqMsg.self, data), m.aux == aux { eq[m.band] = m.values }
+    case "devices":
+      devices = decode(DevicesMsg.self, data)?.devices ?? []
+    case "shows":
+      if let m = decode(ShowsMsg.self, data) {
+        shows = m.shows
+        activeShow = m.active
+        showDirty = m.dirty
+      }
+    case "profiles":
+      profiles = decode(ProfilesMsg.self, data)?.profiles ?? []
     case "notice":
       notice = decode(TextMsg.self, data)?.message
       clearLater(\.notice, notice, after: 5)
@@ -205,6 +229,9 @@ final class BridgeClient {
       if let aux { raw(["type": "subscribe", "aux": aux]) } else { selectAux(defaultAux()) }
     }
     raw(["type": "watchBridge"])
+    raw(["type": "listDevices"])
+    raw(["type": "listShows"])
+    raw(["type": "listProfiles"])
   }
 
   private func defaultAux() -> Int? {
@@ -220,6 +247,7 @@ final class BridgeClient {
     channels = []
     master = MasterState()
     groups = []
+    eq = [:]
   }
 
   // MARK: acties
@@ -304,6 +332,87 @@ final class BridgeClient {
       raw(["type": "endGroup", "aux": aux, "id": id])
     }
   }
+
+  func setEq(band: Int, freq: Double? = nil, gain: Double? = nil, final: Bool) {
+    guard let aux else { return }
+    var b = eq[band] ?? EqBand()
+    var msg: [String: Any] = ["type": "setEq", "aux": aux, "band": band]
+    var key = "eq:\(band):"
+    if let freq { b.freq = freq; msg["freq"] = freq; key += "freq" }
+    if let gain { b.gain = gain; msg["gain"] = gain; key += "gain" }
+    eq[band] = b
+    coalesced(key, msg)
+    if final { flush(key) }
+  }
+
+  // MARK: admin
+
+  private func refJSON(_ refs: [ChannelRef]) -> [[String: Any]] { refs.map { chJSON($0) } }
+  private func orNull(_ v: Any?) -> Any { v ?? NSNull() }
+
+  func defineGroup(id: String?, name: String, members: [ChannelRef], color: String?) {
+    guard let aux else { return }
+    var g: [String: Any] = ["name": name, "members": refJSON(members)]
+    if let id { g["id"] = id }
+    if let color { g["color"] = color }
+    raw(["type": "defineGroup", "aux": aux, "group": g])
+  }
+
+  func deleteGroup(_ id: String) {
+    guard let aux else { return }
+    raw(["type": "deleteGroup", "aux": aux, "id": id])
+  }
+
+  func moveGroup(_ id: String, by delta: Int) {
+    guard let aux, let i = groups.firstIndex(where: { $0.id == id }) else { return }
+    let j = i + delta
+    guard j >= 0, j < groups.count else { return }
+    var ids = groups.map(\.id)
+    ids.swapAt(i, j)
+    groups.swapAt(i, j)
+    raw(["type": "reorderGroups", "aux": aux, "ids": ids])
+  }
+
+  func copyGroup(_ id: String, to target: Int) {
+    guard let aux else { return }
+    raw(["type": "copyGroup", "aux": aux, "id": id, "toAux": target])
+  }
+
+  /** nil = terug naar de naam/kleur van de console. */
+  func setAuxLabel(_ index: Int, name: String??, color: String??) {
+    var msg: [String: Any] = ["type": "setAuxLabel", "aux": index]
+    if let name { msg["name"] = orNull(name) }
+    if let color { msg["color"] = orNull(color) }
+    raw(msg)
+  }
+
+  func setChannelColor(_ ref: ChannelRef, _ color: String?) {
+    if let color { channelColors[ref.key] = color } else { channelColors[ref.key] = nil }
+    raw(["type": "setChannelColor", "ch": chJSON(ref), "color": orNull(color)])
+  }
+
+  func saveShow(id: String? = nil, name: String? = nil) {
+    var msg: [String: Any] = ["type": "saveShow"]
+    if let id { msg["id"] = id }
+    if let name { msg["name"] = name }
+    raw(msg)
+  }
+  func loadShow(_ id: String) { raw(["type": "loadShow", "id": id]) }
+  func deleteShow(_ id: String) { raw(["type": "deleteShow", "id": id]) }
+
+  func saveProfile(name: String) {
+    guard let aux else { return }
+    raw(["type": "saveProfile", "aux": aux, "name": name])
+  }
+  func applyProfile(_ id: String) {
+    guard let aux else { return }
+    raw(["type": "applyProfile", "aux": aux, "id": id])
+  }
+  func deleteProfile(_ id: String) { raw(["type": "deleteProfile", "id": id]) }
+
+  func renameDevice(_ id: String, _ name: String) { raw(["type": "setDevice", "device": id, "name": name]) }
+  func assignDevice(_ id: String, aux: Int?) { raw(["type": "setDevice", "device": id, "aux": orNull(aux)]) }
+  func forgetDevice(_ id: String) { raw(["type": "forgetDevice", "device": id]) }
 
   // MARK: versturen
 

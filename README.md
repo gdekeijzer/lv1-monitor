@@ -18,14 +18,21 @@ npm run mac         # bouwt "macos/build/LV1 Monitor.app" (web-apps, bridge, Nod
 npm run mac:open    # bouwen en openen
 ```
 
-SwiftUI-app met echte faders: links de groepen, in het midden de kanalen van de gekozen groep
-(of alle kanalen), rechts de mix-master. Slepen is relatief, ⌥ ingedrukt = fijn regelen,
-dubbelklik = 0 dB. Mix wisselen met de knoppen bovenin of ⌘1–⌘9, ⌘[ en ⌘].
+SwiftUI-app met echte faders en alles van de admin erin. Bovenin alle mixen als knoppen over de
+volle breedte (bij een smal venster in meer rijen). Tabblad **Mixer**: links de groepen, in het
+midden de kanalen van de gekozen groep (of alle kanalen; bij een hoog venster in twee of meer
+rijen), rechts de mix-master met EQ (4 banden) en mute. Slepen is relatief, ⌥ ingedrukt = fijn
+regelen, dubbelklik = 0 dB. Mix wisselen met de knoppen of ⌘1–⌘9, ⌘[ en ⌘].
+
+Groepen: + of ⌘N voor een nieuwe groep; rechtsklik op een groep voor bewerken, volgorde,
+kopiëren naar een andere mix en verwijderen. Rechtsklik op een mixknop voor naam en kleur, op een
+kanaalnaam voor de kanaalkleur. Tabbladen **Shows**, **Profielen**, **Telefoons** en **Bridge**
+(status, QR-code voor telefoons, verbindingen met de LV1) zijn de admin; ⌥⌘1–⌥⌘5 wisselt.
 
 **Instellingen (⌘,)** → Bridge: kies "Op deze Mac" (start/stop de bridge, LV1-adres, poorten,
 pincode, naam, datamap; standaard `~/Library/Application Support/LV1 Monitor/data`) of
 "Op het netwerk" (bridges via Bonjour, of een adres). ⇧⌘B start/stopt de lokale bridge,
-⌥⌘L toont de log. Groepen maken, kleuren, EQ, shows en profielen gaan nog via de admin (⇧⌘A).
+⌥⌘L toont de log. De admin in de browser (⇧⌘A) blijft ook werken.
 
 Bouwen kan met alleen de Command Line Tools (geen Xcode). De app is ad-hoc ondertekend: hij
 draait op deze Mac; op een andere Mac de eerste keer openen met rechtsklik → Open. De bridge

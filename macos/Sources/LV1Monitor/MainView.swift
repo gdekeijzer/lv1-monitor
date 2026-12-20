@@ -1,97 +1,159 @@
 import SwiftUI
 
-/** Hoofdvenster: eerst een groep kiezen, dan het volume (zoals een DP48 of Aviom). */
+/** Hoofdvenster: mixbalk, dan de mixer (groep kiezen, dan volume) of de beheertabbladen. */
 struct MainView: View {
   @Bindable var model: AppModel
 
   var body: some View {
     let c = model.client
-    VStack(spacing: 0) {
-      Group {
-        if c.conn != .open {
-          ConnectState(model: model)
-        } else if !c.isEngineer {
-          PinPrompt(model: model)
-        } else {
-          MixerView(model: model)
-        }
-      }
-      .frame(maxWidth: .infinity, maxHeight: .infinity)
-      StatusBar(model: model)
-    }
-    .background(
-      ZStack {
-        Theme.window
-        Canvas { ctx, size in
-          var x: CGFloat = 0
-          while x < size.width {
-            ctx.fill(Path(CGRect(x: x, y: 0, width: 1, height: size.height)), with: .color(.white.opacity(0.014)))
-            x += 3
+    let ready = c.conn == .open && c.isEngineer
+    GeometryReader { geo in
+      VStack(spacing: 0) {
+        if ready { MixBar(model: model, width: geo.size.width) }
+        Group {
+          if c.conn != .open {
+            ConnectState(model: model)
+          } else if !c.isEngineer {
+            PinPrompt(model: model)
+          } else {
+            switch model.tab {
+            case .mixer: MixerView(model: model)
+            case .shows: ShowsView(model: model)
+            case .profiles: ProfilesView(model: model)
+            case .devices: DevicesView(model: model)
+            case .bridge: BridgeStatusView(model: model)
+            }
           }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        StatusBar(model: model)
       }
-    )
+    }
+    .background(BrushedBackground())
     .foregroundColor(Theme.text)
-    .frame(minWidth: 980, minHeight: 660)
+    .frame(minWidth: 980, minHeight: 700)
     .toolbar {
-      ToolbarItem(placement: .navigation) { MixPicker(model: model) }
+      ToolbarItem(placement: .principal) {
+        if ready {
+          Picker("Weergave", selection: $model.tab) {
+            ForEach(MainTab.allCases) { t in Text(t.rawValue).tag(t) }
+          }
+          .pickerStyle(.segmented)
+          .frame(width: 440)
+        }
+      }
       ToolbarItem(placement: .primaryAction) { BridgePill(model: model) }
       ToolbarItem(placement: .primaryAction) {
         SettingsLink { Image(systemName: "gearshape") }.help("Instellingen (⌘,)")
       }
     }
-    .navigationTitle(model.currentAux?.name ?? "LV1 Monitor")
+    .navigationTitle("LV1 Monitor")
+    .sheet(item: $model.groupDraft) { d in GroupEditor(model: model, draft: d) }
+    .sheet(item: $model.mixLabelDraft) { d in MixLabelEditor(model: model, draft: d) }
     .preferredColorScheme(.dark)
   }
 }
 
-// MARK: - Werkbalk
+struct BrushedBackground: View {
+  var body: some View {
+    ZStack {
+      Theme.window
+      Canvas { ctx, size in
+        var x: CGFloat = 0
+        while x < size.width {
+          ctx.fill(Path(CGRect(x: x, y: 0, width: 1, height: size.height)), with: .color(.white.opacity(0.014)))
+          x += 3
+        }
+      }
+    }
+  }
+}
 
-struct MixPicker: View {
+// MARK: - Mixbalk
+
+/** Alle mixen als grote knoppen over de volle breedte; bij een smal venster in meer rijen. */
+struct MixBar: View {
   @Bindable var model: AppModel
+  var width: CGFloat
 
   var body: some View {
     let auxes = model.client.console?.auxes ?? []
-    let quick = Array(auxes.prefix(5))
-    HStack(spacing: 2) {
-      ForEach(quick) { a in
-        let on = a.index == model.client.aux
-        Button { model.client.selectAux(a.index) } label: {
-          HStack(spacing: 6) {
-            RoundedRectangle(cornerRadius: 2).fill(Color(hex: a.color ?? Theme.palette[a.index % Theme.palette.count]))
-              .frame(width: 8, height: 8)
-            Text(a.name).font(.system(size: 12, weight: .semibold)).lineLimit(1)
-          }
-          .padding(.horizontal, 10)
-          .frame(minWidth: 60, minHeight: 24)
-          .background(RoundedRectangle(cornerRadius: 5).fill(on ? Color(hex: "#55585e") : .clear))
-          .foregroundColor(on ? .white : Color(hex: "#b9bcc1"))
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(on ? .isSelected : [])
-      }
-      if auxes.count > quick.count {
-        Menu {
-          ForEach(auxes) { a in
-            Button(a.name) { model.client.selectAux(a.index) }
-          }
-        } label: {
-          Text(quickLabel(auxes: auxes, quick: quick)).font(.system(size: 12))
-        }
-        .menuStyle(.borderlessButton)
-        .fixedSize()
-        .padding(.horizontal, 6)
-      }
+    let cols = columns(auxes.count)
+    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: max(1, cols)), spacing: 6) {
+      ForEach(auxes) { a in MixButton(model: model, aux: a) }
     }
-    .padding(2)
-    .background(RoundedRectangle(cornerRadius: 7).fill(Color(hex: "#1b1c1f")))
+    .padding(.horizontal, 16)
+    .padding(.vertical, 10)
+    .background(Theme.bar)
+    .overlay(Rectangle().fill(Color.black).frame(height: 1), alignment: .bottom)
   }
 
-  private func quickLabel(auxes: [AuxInfo], quick: [AuxInfo]) -> String {
-    if let cur = auxes.first(where: { $0.index == model.client.aux }), !quick.contains(cur) { return cur.name }
-    return "+\(auxes.count - quick.count)"
+  /** Zoveel mogelijk op één rij; knoppen niet smaller dan 104 pt. */
+  private func columns(_ n: Int) -> Int {
+    guard n > 0 else { return 1 }
+    let usable = width - 32
+    var rows = 1
+    while rows < 4 {
+      let cols = Int(ceil(Double(n) / Double(rows)))
+      if usable / CGFloat(cols) - 6 >= 104 { return cols }
+      rows += 1
+    }
+    return Int(ceil(Double(n) / Double(rows)))
   }
 }
+
+struct MixButton: View {
+  @Bindable var model: AppModel
+  var aux: AuxInfo
+
+  var body: some View {
+    let c = model.client
+    let on = aux.index == c.aux
+    let hex = aux.color ?? Theme.palette[aux.index % Theme.palette.count]
+    let warm = c.warm.contains(aux.index)
+    Button { c.selectAux(aux.index) } label: {
+      VStack(alignment: .leading, spacing: 3) {
+        HStack(spacing: 6) {
+          Text(aux.name).font(.system(size: 15, weight: .bold)).lineLimit(1).minimumScaleFactor(0.7)
+          Spacer(minLength: 0)
+          if warm || on { Circle().fill(on ? inkOn(hex) : Theme.green).frame(width: 6, height: 6).opacity(on ? 0.6 : 1) }
+        }
+        Text(sub).font(.system(size: 10, weight: .medium)).lineLimit(1).opacity(0.75)
+      }
+      .foregroundColor(on ? inkOn(hex) : Theme.text)
+      .padding(.horizontal, 10)
+      .padding(.top, 7)
+      .padding(.bottom, 6)
+      .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+      .background(
+        RoundedRectangle(cornerRadius: 6).fill(on ? Color(hex: hex) : Color(hex: "#303237"))
+      )
+      .overlay(alignment: .top) {
+        if !on { RoundedRectangle(cornerRadius: 1).fill(Color(hex: hex)).frame(height: 3).padding(.horizontal, 6).padding(.top, 2) }
+      }
+      .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.black, lineWidth: 1))
+      .shadow(color: on ? Color(hex: hex).opacity(0.6) : .clear, radius: 6)
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .help(warm && !on ? "Blijft verbonden: terugwisselen is direct" : aux.name)
+    .contextMenu {
+      Button("Naam en kleur…") { model.mixLabelDraft = MixLabelDraft(aux) }
+      if aux.consoleName != nil, aux.consoleName != aux.name {
+        Button("Terug naar consolenaam (\(aux.consoleName!))") { c.setAuxLabel(aux.index, name: .some(nil), color: nil) }
+      }
+    }
+    .accessibilityAddTraits(on ? .isSelected : [])
+  }
+
+  private var sub: String {
+    var s = "AUX \(aux.index + 1)"
+    if let cn = aux.consoleName, cn != aux.name { s += " · \(cn)" }
+    return s
+  }
+}
+
+// MARK: - Werkbalk
 
 struct BridgePill: View {
   @Bindable var model: AppModel
@@ -126,53 +188,97 @@ struct BridgePill: View {
 
 // MARK: - Mixer
 
+private let stripStep: CGFloat = 86      // strip 80 + tussenruimte 6
+private let stripChrome: CGFloat = 196   // strip zonder fader (naamveld, pan, toets, venster, marges)
+private let faderFull: CGFloat = 320
+private let faderMin: CGFloat = 230
+private let rowGap: CGFloat = 10
+
 struct MixerView: View {
   @Bindable var model: AppModel
 
   var body: some View {
+    GeometryReader { geo in
+      content(size: geo.size)
+    }
+  }
+
+  @ViewBuilder
+  private func content(size: CGSize) -> some View {
     let c = model.client
     let groups = c.groups
     let selected = groups.first { $0.id == model.selectedGroup }
+    let chans = members(selected)
+    // Rijen: zoveel als de hoogte toelaat (faders desnoods wat korter), maar niet meer dan nodig.
+    let avail = size.height - 32 - 54
+    let maxRows = max(1, (1...4).last { r in (avail - CGFloat(r - 1) * rowGap) / CGFloat(r) - stripChrome >= faderMin } ?? 1)
+    let groupCols0 = groups.isEmpty ? 0 : min(6, groups.count)
+    let groupsW0: CGFloat = groups.isEmpty ? 210 : CGFloat(groupCols0) * stripStep
+    let chanW = size.width - 32 - 28 - (groupsW0 + 24) - 174 - 24
+    let fit = max(1, Int((chanW + 6) / stripStep))
+    let rows = max(1, min(maxRows, Int(ceil(Double(max(chans.count, 1)) / Double(fit)))))
+    let perRow = max(1, Int(ceil(Double(chans.count) / Double(rows))))
+    let groupCols = groups.isEmpty ? 0 : min(6, Int(ceil(Double(groups.count) / Double(rows))))
+    let groupsW: CGFloat = groups.isEmpty ? 210 : CGFloat(groupCols) * stripStep
+    let fader = min(faderFull, max(faderMin, (avail - CGFloat(rows - 1) * rowGap) / CGFloat(rows) - stripChrome))
+
     HStack(alignment: .top, spacing: 14) {
       Panel(title: "GROEPEN") {
-        Button("Alle kanalen") { model.selectedGroup = nil }
-          .buttonStyle(.plain)
-          .font(.system(size: 11, weight: selected == nil ? .bold : .regular))
-          .foregroundColor(selected == nil ? Theme.amber : Theme.dim)
+        HStack(spacing: 10) {
+          Button { model.newGroup() } label: { Image(systemName: "plus") }
+            .buttonStyle(.plain).help("Nieuwe groep")
+          Button("Alle kanalen") { model.selectedGroup = nil }
+            .buttonStyle(.plain)
+            .font(.system(size: 11, weight: selected == nil ? .bold : .regular))
+            .foregroundColor(selected == nil ? Theme.amber : Theme.dim)
+        }
       } content: {
         if groups.isEmpty {
           VStack(alignment: .leading, spacing: 8) {
             Text("Nog geen groepen voor deze mix.").foregroundColor(Theme.dim)
-            Button("Groepen maken in de admin…") { model.openAdmin() }
+            Button("Nieuwe groep…") { model.newGroup() }
           }
-          .frame(width: 200, height: 516, alignment: .topLeading)
+          .frame(width: groupsW, height: fader + stripChrome - 4, alignment: .topLeading)
         } else {
-          ScrollView(.horizontal, showsIndicators: groups.count > 6) {
-            HStack(spacing: 6) {
-              ForEach(Array(groups.enumerated()), id: \.element.id) { i, g in
-                GroupStrip(model: model, group: g, hex: model.groupColor(g, at: i))
+          ScrollView(.horizontal, showsIndicators: false) {
+            VStack(alignment: .leading, spacing: rowGap) {
+              ForEach(Array(chunks(Array(groups.indices), groupCols).enumerated()), id: \.offset) { _, row in
+                HStack(spacing: 6) {
+                  ForEach(row, id: \.self) { i in
+                    GroupStrip(model: model, group: groups[i], hex: model.groupColor(groups[i], at: i), fader: fader)
+                  }
+                }
               }
             }
           }
-          .frame(maxWidth: CGFloat(min(groups.count, 6)) * 86)
+          .frame(width: groupsW)
         }
       }
       .fixedSize(horizontal: true, vertical: false)
 
-      Panel(title: membersTitle(selected)) {
-        Text("klik ON om te dempen · ⌥ = fijn").font(.system(size: 11))
+      Panel(title: membersTitle(selected, count: chans.count)) {
+        HStack(spacing: 12) {
+          if let selected {
+            Button("Bewerk groep…") { model.editGroup(selected) }.buttonStyle(.plain).foregroundColor(Theme.amber)
+          }
+          Text("klik ON om te dempen · ⌥ = fijn").font(.system(size: 11))
+        }
       } content: {
         ScrollView(.horizontal) {
-          HStack(spacing: 6) {
-            ForEach(members(selected)) { ch in
-              ChannelStrip(model: model, channel: ch, hex: memberColor(ch, selected))
+          VStack(alignment: .leading, spacing: rowGap) {
+            ForEach(Array(chunks(chans, perRow).enumerated()), id: \.offset) { _, row in
+              HStack(spacing: 6) {
+                ForEach(row) { ch in
+                  ChannelStrip(model: model, channel: ch, hex: memberColor(ch, selected), fader: fader)
+                }
+              }
             }
           }
         }
       }
 
       Panel(title: "MIX") { EmptyView() } content: {
-        MasterStrip(model: model)
+        MasterStrip(model: model, fader: rows > 1 ? faderFull : fader)
       }
       .fixedSize()
     }
@@ -180,9 +286,14 @@ struct MixerView: View {
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
   }
 
-  private func membersTitle(_ g: GroupState?) -> String {
-    guard let g else { return "ALLE KANALEN · \(model.client.channels.count)" }
-    return "\(g.name.uppercased()) · \(g.members.count) KANALEN"
+  private func chunks<T>(_ items: [T], _ size: Int) -> [[T]] {
+    guard size > 0, !items.isEmpty else { return items.isEmpty ? [] : [items] }
+    return stride(from: 0, to: items.count, by: size).map { Array(items[$0..<min($0 + size, items.count)]) }
+  }
+
+  private func membersTitle(_ g: GroupState?, count: Int) -> String {
+    guard let g else { return "ALLE KANALEN · \(count)" }
+    return "\(g.name.uppercased()) · \(count) KANALEN"
   }
 
   private func members(_ g: GroupState?) -> [ChannelState] {
@@ -204,23 +315,41 @@ struct GroupStrip: View {
   @Bindable var model: AppModel
   var group: GroupState
   var hex: String
+  var fader: CGFloat = 320
 
   var body: some View {
     let selected = model.selectedGroup == group.id
+    let c = model.client
     VStack(spacing: 8) {
       Button { model.selectedGroup = group.id } label: {
         Scribble(top: "GROEP", name: group.name, hex: hex, selected: selected)
       }
       .buttonStyle(.plain)
-      .help("Toon de kanalen van \(group.name)")
-      Text("\(group.members.count) kanalen")
-        .font(.system(size: 11)).foregroundColor(Theme.dim)
-        .frame(height: 50)
+      .help("Klik: kanalen tonen · rechtsklik: bewerken, volgorde, kopiëren")
+      .contextMenu {
+        Button("Bewerk…") { model.editGroup(group) }
+        Button("Naar links") { c.moveGroup(group.id, by: -1) }.disabled(c.groups.first?.id == group.id)
+        Button("Naar rechts") { c.moveGroup(group.id, by: 1) }.disabled(c.groups.last?.id == group.id)
+        Menu("Kopieer naar") {
+          ForEach((c.console?.auxes ?? []).filter { $0.index != c.aux }) { a in
+            Button(a.name) { c.copyGroup(group.id, to: a.index) }
+          }
+        }
+        Divider()
+        Button("Verwijder…", role: .destructive) { model.deleteGroup(group) }
+      }
+      Button { model.editGroup(group) } label: {
+        Text("\(group.members.count) kanalen").font(.system(size: 11)).foregroundColor(Theme.dim)
+          .underline(false)
+      }
+      .buttonStyle(.plain)
+      .frame(height: 50)
+      .help("Groep bewerken")
       LitKey(title: "SEL", lit: selected, color: Theme.amber) {
         model.selectedGroup = selected ? nil : group.id
       }
-      FaderView(value: group.position, color: Color(hex: hex), label: "Groepsfader \(group.name)") { db, final in
-        model.client.setGroup(group.id, db, final: final)
+      FaderView(value: group.position, color: Color(hex: hex), label: "Groepsfader \(group.name)", height: fader) { db, final in
+        c.setGroup(group.id, db, final: final)
       }
       LCD(text: FaderLaw.offset(group.position))
     }
@@ -233,19 +362,31 @@ struct ChannelStrip: View {
   @Bindable var model: AppModel
   var channel: ChannelState
   var hex: String
+  var fader: CGFloat = 320
 
   var body: some View {
     let ch = channel
+    let c = model.client
     VStack(spacing: 8) {
       Scribble(top: number, name: ch.name, hex: hex)
+        .contextMenu {
+          Menu("Kleur") {
+            ForEach(Array(Theme.palette.enumerated()), id: \.offset) { i, col in
+              Button(paletteNames[i]) { c.setChannelColor(ch.ref, col) }
+            }
+            Divider()
+            Button("Standaard") { c.setChannelColor(ch.ref, nil) }
+          }
+          Text("Kleur geldt voor alle mixen")
+        }
       PanKnob(value: ch.pan, label: "Pan \(ch.name)") { v, final in
-        model.client.setPan(ch.ref, v, final: final)
+        c.setPan(ch.ref, v, final: final)
       }
       LitKey(title: "ON", lit: ch.on, color: Theme.green) {
-        model.client.setOn(ch.ref, !ch.on)
+        c.setOn(ch.ref, !ch.on)
       }
-      FaderView(value: ch.gain, color: Color(hex: hex), label: "Fader \(ch.name)") { db, final in
-        model.client.setGain(ch.ref, db, final: final)
+      FaderView(value: ch.gain, color: Color(hex: hex), label: "Fader \(ch.name)", height: fader) { db, final in
+        c.setGain(ch.ref, db, final: final)
       }
       LCD(text: FaderLaw.format(ch.gain))
     }
@@ -265,6 +406,7 @@ struct ChannelStrip: View {
 
 struct MasterStrip: View {
   @Bindable var model: AppModel
+  var fader: CGFloat = 320
 
   var body: some View {
     let c = model.client
@@ -272,20 +414,35 @@ struct MasterStrip: View {
     let hex = aux?.color ?? "#ffe629"
     let muted = c.master.muted ?? false
     VStack(spacing: 8) {
-      Scribble(top: aux.map { "AUX \($0.index + 1)" } ?? "AUX", name: aux?.name ?? "–", hex: hex, width: 138)
+      Button { if let aux { model.mixLabelDraft = MixLabelDraft(aux) } } label: {
+        Scribble(top: aux.map { "AUX \($0.index + 1)" } ?? "AUX", name: aux?.name ?? "–", hex: hex, width: 138)
+      }
+      .buttonStyle(.plain)
+      .help("Naam en kleur van deze mix")
       VStack(spacing: 4) {
-        Button("Admin…") { model.openAdmin() }.controlSize(.small)
-        Text("EQ en groepen").font(.system(size: 10)).foregroundColor(Theme.faint)
+        LitKey(title: "EQ", lit: model.showEq || eqActive, color: Theme.amber, width: 72) { model.showEq.toggle() }
+          .popover(isPresented: $model.showEq, arrowEdge: .leading) { EqPanel(model: model) }
+        Text(eqSummary).font(.system(size: 10)).foregroundColor(Theme.faint)
       }
       .frame(height: 50)
       LitKey(title: "MUTE", lit: muted, color: Theme.red, width: 72) { c.setMute(!muted) }
-      FaderView(value: c.master.gain ?? -144, color: Color(hex: hex), label: "Mixvolume", dark: true, width: 120) { db, final in
+      FaderView(value: c.master.gain ?? -144, color: Color(hex: hex), label: "Mixvolume", dark: true, width: 120, height: fader) { db, final in
         c.setMaster(db, final: final)
       }
       LCD(text: FaderLaw.format(c.master.gain) + " dB", width: 90)
     }
     .frame(width: 150)
     .modifier(StripBack())
+  }
+
+  /** EQ "doet iets" als een band niet op 0 dB staat. */
+  private var eqActive: Bool {
+    model.client.eq.values.contains { ($0.gain ?? 0) != 0 && $0.on != false }
+  }
+
+  private var eqSummary: String {
+    let active = model.client.eq.values.filter { ($0.gain ?? 0) != 0 && $0.on != false }.count
+    return active == 0 ? "vlak" : "\(active) band\(active == 1 ? "" : "en") actief"
   }
 }
 
@@ -340,14 +497,14 @@ struct ConnectState: View {
   }
 }
 
-/** Pincode-invoer zonder @State: een klein ObservableObject. */
-final class PinBox: ObservableObject {
-  @Published var pin = ""
+/** Tekstinvoer zonder @State: een klein ObservableObject. */
+final class TextBox: ObservableObject {
+  @Published var text = ""
 }
 
 struct PinPrompt: View {
   @Bindable var model: AppModel
-  @StateObject private var box = PinBox()
+  @StateObject private var box = TextBox()
 
   var body: some View {
     VStack(spacing: 14) {
@@ -355,11 +512,11 @@ struct PinPrompt: View {
       Text("Engineer-pincode").font(.title2.weight(.semibold))
       Text("Deze bridge vraagt een pincode voor de engineer.").foregroundColor(Theme.dim)
       HStack {
-        SecureField("Pincode", text: $box.pin)
+        SecureField("Pincode", text: $box.text)
           .textFieldStyle(.roundedBorder)
           .frame(width: 160)
-          .onSubmit { model.login(box.pin) }
-        Button("Log in") { model.login(box.pin) }.keyboardShortcut(.defaultAction)
+          .onSubmit { model.login(box.text) }
+        Button("Log in") { model.login(box.text) }.keyboardShortcut(.defaultAction)
       }
       if model.client.pinRejected { Text("Pincode klopt niet.").foregroundColor(Theme.red) }
     }
@@ -378,10 +535,13 @@ struct StatusBar: View {
       if let s = c.console?.scene { Text("Scene: \(s.isEmpty ? "–" : s)") }
       if c.conn == .open { Text("\(c.channels.count) kanalen") }
       if let b = c.bridgeStatus { Text("\(b.clients) verbonden") }
+      if let name = c.shows.first(where: { $0.id == c.activeShow })?.name {
+        Text("Show: \(name)\(c.showDirty ? " (gewijzigd)" : "")")
+      }
       if let n = c.notice { Text(n).foregroundColor(Theme.green) }
       if let e = c.error { Text(e).foregroundColor(Theme.red) }
       Spacer()
-      Text("Fijn regelen: houd ⌥ ingedrukt · Mix: ⌘1–⌘9, ⌘[ ⌘]")
+      Text("Fijn regelen: houd ⌥ ingedrukt · Mix: ⌘1–⌘9, ⌘[ ⌘] · rechtsklik voor meer")
     }
     .font(.system(size: 11))
     .foregroundColor(Theme.dim)
