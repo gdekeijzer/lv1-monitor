@@ -80,6 +80,9 @@ Terugmeldingen (LV1 → client):
   /Notify/Track/Out/Gain, /Mute, /Notify/EQ/Band/*  type, index, …, vlag
   /CP/UpdateHiddenChannels ,ib  blob: aantal (128) + vlag per kanaal (betekenis aanname)
 Ruis: /Notify/TempoBlink, /MT/Status, /MT/AIO.
+Meters (niet getest, tip van de gebruiker uit Waves-documentatie): LV1 stuurt /Notify/Meters naar
+OSC-clients die zich op updates abonneren, rond 0,8 Hz voor algemene OSC-feedback. Te
+onderzoeken in 3.0 (O2): abonnement, opbouw, schaal en of MyMon/MyFOH sneller krijgen.
 
 LinkSettings-blob (deels ontcijferd): tekst met ';', begint met
 1004;<aux-ID>;16;<sessie-ID>;…, linknamen G1–G4, daarna per kanaal

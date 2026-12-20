@@ -56,6 +56,9 @@ struct AppCommands: Commands {
         .disabled(model.client.aux == nil)
     }
     CommandGroup(before: .toolbar) {
+      Toggle("Alleen kanalen die aan staan", isOn: Binding(get: { model.settings.hideOff }, set: { model.settings.hideOff = $0 }))
+        .keyboardShortcut("o", modifiers: [.command, .shift])
+      Divider()
       ForEach(Array(MainTab.allCases.enumerated()), id: \.element) { i, t in
         Button(t.rawValue) { model.tab = t }
           .keyboardShortcut(KeyEquivalent(Character(String(i + 1))), modifiers: [.command, .option])

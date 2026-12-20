@@ -75,6 +75,8 @@ final class AppSettings {
   var mdns: Bool { didSet { d.set(mdns, forKey: "mdns") } }
   var autoStart: Bool { didSet { d.set(autoStart, forKey: "autoStart") } }
   var keepRunning: Bool { didSet { d.set(keepRunning, forKey: "keepRunning") } }
+  /** Kanalen die uit staan (ON uit) verbergen. Geldt voor alle mixen en blijft bewaard. */
+  var hideOff: Bool { didSet { d.set(hideOff, forKey: "hideOff") } }
   var dataDir: String { didSet { d.set(dataDir, forKey: "dataDir") } }
   var remoteAddress: String { didSet { d.set(remoteAddress, forKey: "remoteAddress") } }
   var remotePin: String { didSet { d.set(remotePin, forKey: "remotePin") } }
@@ -105,6 +107,7 @@ final class AppSettings {
     mdns = Self.bool("mdns", true)
     autoStart = Self.bool("autoStart", true)
     keepRunning = Self.bool("keepRunning", false)
+    hideOff = Self.bool("hideOff", false)
     dataDir = d.string(forKey: "dataDir") ?? Self.defaultDataDir
     remoteAddress = d.string(forKey: "remoteAddress") ?? ""
     remotePin = d.string(forKey: "remotePin") ?? ""

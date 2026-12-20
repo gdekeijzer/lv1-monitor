@@ -208,7 +208,10 @@ struct MixerView: View {
     let c = model.client
     let groups = c.groups
     let selected = groups.first { $0.id == model.selectedGroup }
-    let chans = members(selected)
+    let all = members(selected)
+    let hideOff = model.settings.hideOff
+    let chans = hideOff ? all.filter(\.on) : all
+    let hidden = all.count - chans.count
     // Rijen: zoveel als de hoogte toelaat (faders desnoods wat korter), maar niet meer dan nodig.
     let avail = size.height - 32 - 54
     let maxRows = max(1, (1...4).last { r in (avail - CGFloat(r - 1) * rowGap) / CGFloat(r) - stripChrome >= faderMin } ?? 1)
@@ -261,9 +264,32 @@ struct MixerView: View {
           if let selected {
             Button("Bewerk groep…") { model.editGroup(selected) }.buttonStyle(.plain).foregroundColor(Theme.amber)
           }
-          Text("klik ON om te dempen · ⌥ = fijn").font(.system(size: 11))
+          Text("⌥ = fijn").font(.system(size: 11))
+          Button { model.settings.hideOff.toggle() } label: {
+            HStack(spacing: 5) {
+              LED(color: hideOff ? Theme.amber : Color(hex: "#4a4c52"))
+              Text(hideOff ? "Alleen ON\(hidden > 0 ? " · \(hidden) verborgen" : "")" : "Alleen ON")
+                .font(.system(size: 11, weight: .semibold))
+            }
+            .padding(.horizontal, 8)
+            .frame(height: 20)
+            .background(RoundedRectangle(cornerRadius: 4).fill(hideOff ? Theme.amber.opacity(0.18) : Color(hex: "#303237")))
+            .overlay(RoundedRectangle(cornerRadius: 4).stroke(hideOff ? Theme.amber.opacity(0.6) : Color.black, lineWidth: 1))
+            .foregroundColor(hideOff ? Theme.amber : Theme.dim)
+          }
+          .buttonStyle(.plain)
+          .help(hideOff ? "Toon ook de kanalen die uit staan (⇧⌘O)" : "Verberg kanalen die uit staan, in alle mixen (⇧⌘O)")
+          .accessibilityLabel("Alleen kanalen die aan staan")
+          .accessibilityAddTraits(hideOff ? .isSelected : [])
         }
       } content: {
+        if chans.isEmpty, hidden > 0 {
+          VStack(alignment: .leading, spacing: 8) {
+            Text("Alle \(hidden) kanalen staan uit en zijn verborgen.").foregroundColor(Theme.dim)
+            Button("Toon ze") { model.settings.hideOff = false }
+          }
+          .frame(maxWidth: .infinity, minHeight: fader + stripChrome - 4, alignment: .topLeading)
+        } else {
         ScrollView(.horizontal) {
           VStack(alignment: .leading, spacing: rowGap) {
             ForEach(Array(chunks(chans, perRow).enumerated()), id: \.offset) { _, row in
@@ -274,6 +300,7 @@ struct MixerView: View {
               }
             }
           }
+        }
         }
       }
 
