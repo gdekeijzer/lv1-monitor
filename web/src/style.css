@@ -1919,3 +1919,126 @@ legend {
     font-size: 1rem;
   }
 }
+
+/* ------------------------------------------------------------------ fijn regelen (5.3) */
+
+.sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background: rgba(0, 0, 0, 0.55);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+.sheet {
+  width: 100%;
+  max-width: 520px;
+  max-height: 92vh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  padding: 0.6rem 1.1rem calc(env(safe-area-inset-bottom) + 1.2rem);
+  background: #1e1f23;
+  border-radius: 16px 16px 0 0;
+  box-shadow:
+    0 -10px 30px rgba(0, 0, 0, 0.6),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+.sheet-grip {
+  align-self: center;
+  width: 40px;
+  height: 5px;
+  border-radius: 3px;
+  background: #4a4c52;
+}
+.sheet-head {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+.scribble.sheet-chip {
+  width: 76px;
+  min-height: 2.8rem;
+  flex: none;
+  font-family: inherit;
+}
+.sheet-title {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 1.05rem;
+}
+.sheet-title span {
+  font-size: 0.75rem;
+  color: var(--dim);
+}
+.sheet-close {
+  width: 44px;
+  height: 44px;
+  border-radius: 22px;
+  border: 0;
+  background: #2b2d31;
+  color: #c9cbcf;
+  font-size: 1.4rem;
+}
+.sheet-row {
+  display: flex;
+  gap: 0.6rem;
+}
+.sheet-lcd {
+  flex: 1;
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 0.4rem;
+  padding: 0.7rem;
+  border-radius: 6px;
+  background: #05080b;
+  box-shadow: inset 0 1px 4px #000;
+  font-family: var(--lcd-font);
+  font-size: 2.2rem;
+  font-weight: 700;
+  color: var(--lcd);
+}
+.sheet-lcd small {
+  font-size: 1rem;
+}
+.key.sheet-on {
+  width: 76px;
+  justify-content: center;
+  font-size: 0.95rem;
+}
+.sheet-steps {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+.key.sheet-step {
+  min-height: 52px;
+  justify-content: center;
+  font-family: var(--lcd-font);
+  font-size: 1rem;
+  color: var(--text);
+  letter-spacing: 0;
+}
+.sheet-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.key.sheet-act {
+  min-height: 48px;
+  justify-content: center;
+  color: var(--text);
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+.key.sheet-act:disabled {
+  opacity: 0.4;
+}

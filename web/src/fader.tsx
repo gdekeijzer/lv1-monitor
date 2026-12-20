@@ -65,13 +65,16 @@ const SCALE_LARGE = [10, 5, 0, -5, -10, -20, -30, -40, -60, -144];
 const SCALE_SMALL = [10, 0, -10, -30, -144];
 const scaleLabel = (db: number) => (db <= -144 ? '∞' : db > 0 ? `+${db}` : String(db));
 
+/** Bij 0 dB blijft de fader even hangen: binnen ±0,4 dB wordt het precies 0. */
+const SNAP_DB = 0.4;
+
 /** Fijn regelen: even stil vasthouden voor je schuift, dan gaat de fader 4× zo langzaam. */
 const FINE_HOLD_MS = 350;
 const FINE_FACTOR = 0.25;
 
 export function Fader({ value, onChange, label, size = 'small', disabled, format = fmtDb, color, readout = 'top', dark }: FaderProps) {
   const track = useRef<HTMLDivElement>(null);
-  const drag = useRef<{ startY: number; startPos: number; id: number; moved: boolean; fine: boolean; timer?: ReturnType<typeof setTimeout> } | null>(
+  const drag = useRef<{ startY: number; startPos: number; id: number; moved: boolean; fine: boolean; snapped?: boolean; timer?: ReturnType<typeof setTimeout> } | null>(
     null,
   );
   const lastTap = useRef(0);
@@ -93,7 +96,15 @@ export function Fader({ value, onChange, label, size = 'small', disabled, format
     const h = el.getBoundingClientRect().height;
     const factor = d.fine || e.altKey || e.shiftKey ? FINE_FACTOR : 1;
     const p = Math.min(1, Math.max(0, d.startPos + (dy * factor) / h));
-    if (d.moved) onChange(posToDb(p), final);
+    let db = posToDb(p);
+    const snap = Math.abs(db) < SNAP_DB;
+    if (snap) {
+      db = 0;
+      // Korte tik bij binnenkomen (Android; iOS kent geen trillen vanuit een webapp).
+      if (!d.snapped) navigator.vibrate?.(8);
+    }
+    d.snapped = snap;
+    if (d.moved) onChange(db, final);
   };
   const end = (e: PointerEvent) => {
     move(e, true);

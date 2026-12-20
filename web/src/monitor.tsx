@@ -3,7 +3,7 @@
  * Geen beheer: dat zit in de admin (/admin).
  */
 import { render } from 'preact';
-import { useEffect, useMemo, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { Bridge, chKey, type AppState, type ChannelState, type GroupState } from './store.ts';
 import { Slider, fmtDb, fmtPan } from './fader.tsx';
 import { ConnLed, EqView, GROUP_COLOR, Scribble, Toasts, auxColor, channelColor, textOn, useBridge } from './mixer.tsx';
@@ -213,23 +213,77 @@ function ChannelStrip({ s, c, compact, picked, onPick }: { s: AppState; c: Chann
       selected={picked}
       compact={compact}
       onName={onPick}
-      nameTitle="pan"
+      nameTitle="fijn regelen en pan"
       onChange={(db, final) => bridge.setGain(c, db, final)}
       button={{ label: 'ON', tone: 'on', lit: c.on, title: c.on ? 'Kanaal uit' : 'Kanaal aan', onPress: () => bridge.setOn(c, !c.on) }}
     />
   );
 }
 
-/** Pan van het gekozen kanaal, onder de stroken (wordt in 5.3 het fijn-regelen-venster). */
-function PanPanel({ s, k, onClose }: { s: AppState; k: string | undefined; onClose: () => void }) {
+/** Fijn regelen: tik op een kanaalnaam. Stappen in dB, pan, ON en terug naar de stand van toen je opende. */
+function FineSheet({ s, k, onClose }: { s: AppState; k: string | undefined; onClose: () => void }) {
   const c = s.channels.find((x) => chKey(x) === k);
+  const opened = useRef<{ k?: string; gain?: number }>({});
+  if (c && opened.current.k !== k) opened.current = { k, gain: c.gain };
+  useEffect(() => {
+    if (!c) return;
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    addEventListener('keydown', esc);
+    return () => removeEventListener('keydown', esc);
+  }, [!!c]);
   if (!c) return null;
+  const color = channelColor(s, c);
+  const home = s.groups.find((g) => g.members.some((m) => chKey(m) === chKey(c)));
+  const auxName = s.console?.auxes.find((a) => a.index === s.aux)?.name ?? '';
+  const step = (d: number) => {
+    const base = c.gain <= -144 ? -60 : c.gain;
+    bridge.setGain(c, Math.max(-144, Math.min(10, Math.round((base + d) * 10) / 10)), true);
+  };
+  const before = opened.current.gain;
   return (
-    <div class="strip-panel">
-      <Slider label={`${c.name} pan`} value={c.pan} min={-45} max={45} reset={0} centered format={fmtPan} onChange={(v, final) => bridge.setPan(c, Math.round(v * 10) / 10, final)} />
-      <button class="close" onClick={onClose} aria-label="Sluiten">
-        ×
-      </button>
+    <div class="sheet-backdrop" onClick={(e) => e.target === e.currentTarget && onClose()}>
+      <section class="sheet" role="dialog" aria-label={`${c.name} fijn regelen`}>
+        <span class="sheet-grip" aria-hidden="true" />
+        <div class="sheet-head">
+          <span class="scribble sheet-chip" style={{ '--scribble': color, '--scribble-text': textOn(color) }}>
+            <span class="ustrip-tag">{c.type === 1 ? `GRP ${c.index + 1}` : c.type === 2 ? `FX ${c.index + 1}` : `CH ${c.index + 1}`}</span>
+            <span class="ustrip-name">{c.name}</span>
+          </span>
+          <span class="sheet-title">
+            <b>{c.name}</b>
+            <span>{home ? `in ${home.name} · ` : ''}mix {auxName}</span>
+          </span>
+          <button class="sheet-close" onClick={onClose} aria-label="Sluiten">
+            ×
+          </button>
+        </div>
+        <div class="sheet-row">
+          <div class="sheet-lcd" aria-live="polite">
+            {c.on ? fmtDb(c.gain) : 'uit'}
+            {c.on && <small>dB</small>}
+          </div>
+          <button class={`key on-key sheet-on${c.on ? ' lit' : ''}`} aria-pressed={c.on} onClick={() => bridge.setOn(c, !c.on)}>
+            ON
+          </button>
+        </div>
+        <div class="sheet-steps">
+          {[-1, -0.5, 0.5, 1].map((d) => (
+            <button key={d} class="key sheet-step" onClick={() => step(d)} aria-label={`${d > 0 ? 'plus' : 'min'} ${Math.abs(d)} dB`}>
+              {d > 0 ? '+' : '−'}
+              {String(Math.abs(d)).replace('.', ',')}
+            </button>
+          ))}
+        </div>
+        <Slider label="Pan" value={c.pan} min={-45} max={45} reset={0} centered format={fmtPan} onChange={(v, final) => bridge.setPan(c, Math.round(v * 10) / 10, final)} />
+        <div class="sheet-actions">
+          <button class="key sheet-act" disabled={before === undefined || Math.abs(before - c.gain) < 0.05} onClick={() => before !== undefined && bridge.setGain(c, before, true)}>
+            Terug naar {before === undefined ? '–' : fmtDb(before)}
+          </button>
+          <button class="key sheet-act" disabled={Math.abs(c.gain) < 0.05} onClick={() => bridge.setGain(c, 0, true)}>
+            Zet op 0 dB
+          </button>
+        </div>
+      </section>
     </div>
   );
 }
@@ -264,7 +318,7 @@ function GroupStrips({ s, g, onBack }: { s: AppState; g: GroupState; onBack: () 
         ))}
         {members.length === 0 && <div class="empty">Deze groep heeft nog geen kanalen.</div>}
       </div>
-      <PanPanel s={s} k={pick} onClose={() => setPick(undefined)} />
+      <FineSheet s={s} k={pick} onClose={() => setPick(undefined)} />
     </div>
   );
 }
@@ -327,7 +381,7 @@ function AllStrips({ s }: { s: AppState }) {
           </div>
         )}
       </div>
-      <PanPanel s={s} k={pick} onClose={() => setPick(undefined)} />
+      <FineSheet s={s} k={pick} onClose={() => setPick(undefined)} />
       {onlyOn && hidden > 0 && <p class="view-hint bottom">{hidden === 1 ? '1 kanaal staat uit en is verborgen' : `${hidden} kanalen staan uit en zijn verborgen`}</p>}
     </div>
   );
