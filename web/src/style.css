@@ -1518,3 +1518,404 @@ legend {
 .console-right .empty.small {
   width: 90px;
 }
+
+/* ------------------------------------------------------------------ strook (monitor-app) */
+
+.fader.readout-bottom .fader-readout {
+  order: 2;
+}
+.fader.dark .fader-cap {
+  background:
+    repeating-linear-gradient(180deg, rgba(255, 255, 255, 0.07) 0 1px, transparent 1px 4px),
+    linear-gradient(180deg, #4a4c52, #1d1e21);
+}
+.ustrip {
+  --strip-w: 80px;
+  position: relative;
+  flex: none;
+  width: var(--strip-w);
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.45rem;
+  min-height: 0;
+  padding: 0.5rem 0.3rem 0.55rem;
+  background: linear-gradient(#2a2d33, #23262b);
+  border: 1px solid #000;
+  border-radius: 8px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 1px 2px rgba(0, 0, 0, 0.5);
+}
+.ustrip-group {
+  background: linear-gradient(#25282d, #1f2226);
+}
+.ustrip-master {
+  background: linear-gradient(#2e2a22, #26231d);
+}
+.ustrip.off {
+  opacity: 0.6;
+}
+.ustrip.off .cap-line {
+  opacity: 0.3;
+}
+.ustrip-stripe {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  top: 2px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--stripe);
+}
+.scribble.ustrip-label {
+  min-height: 3rem;
+  padding: 0.25rem 0.2rem;
+  border-radius: 5px;
+  font-family: inherit;
+}
+.ustrip.selected .ustrip-label {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+.ustrip-tag {
+  font-size: 0.58rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  opacity: 0.7;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+.ustrip-name {
+  font-size: 0.92rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+.key.ustrip-key {
+  min-height: 2.2rem;
+  margin: 0 0.35rem;
+  flex-direction: row;
+  justify-content: center;
+  gap: 0.25rem;
+}
+.ustrip-key-gap {
+  min-height: 2.2rem;
+}
+.key.ustrip-key.tone-open {
+  color: var(--text);
+}
+.key.ustrip-key:disabled {
+  opacity: 0.5;
+}
+.ustrip .fader-readout {
+  font-size: 0.95rem;
+  padding: 0.3rem 0.2rem;
+  margin: 0 0.15rem;
+}
+.ustrip .fader-large .fader-body {
+  min-height: 160px;
+  margin: 26px 0;
+}
+.ustrip .fader-large .fader-cap {
+  width: 40px;
+  height: 46px;
+}
+.ustrip .fader-large .tick {
+  font-size: 0.6rem;
+}
+.ustrip.compact {
+  gap: 0.35rem;
+}
+.ustrip.compact .scribble.ustrip-label {
+  min-height: 2.5rem;
+}
+.ustrip.compact .key.ustrip-key,
+.ustrip.compact .ustrip-key-gap {
+  min-height: 1.9rem;
+}
+.ustrip.compact .fader-body {
+  min-height: 90px;
+  margin: 18px 0;
+}
+.ustrip.compact .fader-cap {
+  width: 38px;
+  height: 34px;
+}
+.ustrip.compact .fader-readout {
+  font-size: 0.8rem;
+  padding: 0.2rem;
+}
+.strip-view {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.strip-scroll {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+  padding: 0.6rem 0.75rem;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+}
+.strip-divider {
+  flex: none;
+  width: 1px;
+  margin: 0 4px;
+  background: #000;
+  box-shadow: 1px 0 0 rgba(255, 255, 255, 0.06);
+}
+
+/* ------------------------------------------------------------------ monitor-app indeling (5.2) */
+
+.mix-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  border: 0;
+  background: none;
+  color: var(--text);
+  padding: 0.2rem 0.3rem 0.2rem 0;
+  min-height: 44px;
+  max-width: 75vw;
+  text-align: left;
+}
+.mix-head:disabled {
+  opacity: 1;
+  cursor: default;
+}
+.mix-bar {
+  width: 10px;
+  align-self: stretch;
+  border-radius: 3px;
+}
+.mix-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.mix-sub {
+  font-size: 0.65rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: var(--dim);
+}
+.mix-name {
+  font-size: 1.25rem;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.musician {
+  flex-direction: column;
+}
+.tabbar {
+  flex: none;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  padding: 0.5rem 0.6rem 0.6rem;
+  background: #16171a;
+  border-top: 1px solid #000;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+.mtab {
+  min-height: 52px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--dim);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+.mtab.on {
+  background: #2c3f52;
+  color: var(--lcd);
+}
+.view-hint {
+  margin: 0;
+  padding: 0.5rem 1rem 0;
+  font-size: 0.75rem;
+  color: var(--dim);
+}
+.view-hint.bottom {
+  padding: 0 1rem 0.5rem;
+}
+.groups-row {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+.groups-row > .strip-scroll {
+  padding-right: 0.4rem;
+}
+.groups-row > .strip-divider {
+  margin: 0.6rem 0;
+}
+.master-fixed {
+  flex: none;
+  display: flex;
+  padding: 0.6rem 0.75rem 0.6rem 0.5rem;
+}
+.view-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.5rem 0.75rem 0;
+  min-height: 48px;
+}
+.view-title {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 1.1rem;
+  font-weight: 800;
+  min-width: 0;
+}
+.view-swatch {
+  width: 10px;
+  height: 22px;
+  border-radius: 3px;
+}
+.view-sub {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--dim);
+}
+.back {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 44px;
+  padding: 0 0.4rem 0 0;
+  border: 0;
+  background: none;
+  color: var(--lcd);
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+.toggle-chip,
+.chip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 0.75rem;
+  border-radius: 18px;
+  border: 1px solid #000;
+  background: #2b2d31;
+  color: #c9cbcf;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+.toggle-chip {
+  border-radius: 6px;
+}
+.toggle-chip.on {
+  border-color: rgba(255, 178, 36, 0.6);
+  background: rgba(255, 178, 36, 0.16);
+  color: var(--accent);
+}
+.chip-led {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #4a4c52;
+}
+.toggle-chip.on .chip-led {
+  background: var(--accent);
+  box-shadow: 0 0 6px var(--accent);
+}
+.chips {
+  flex: none;
+  display: flex;
+  gap: 6px;
+  padding: 0.5rem 0.75rem 0;
+  overflow-x: auto;
+}
+.chip.on {
+  background: #2c3f52;
+  color: var(--lcd);
+}
+.chip-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+}
+.empty .link {
+  display: block;
+  margin-top: 0.6rem;
+  border: 0;
+  background: none;
+  color: var(--lcd);
+  font-weight: 700;
+  padding: 0.4rem 0;
+}
+.eq-wrap {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+/* Liggend of een laag scherm: tabbalk als kolom aan de zijkant, minder tekst. */
+@media (max-height: 560px) {
+  .musician {
+    flex-direction: row;
+  }
+  .detail {
+    min-width: 0;
+  }
+  .tabbar {
+    order: 2;
+    grid-template-columns: none;
+    grid-auto-rows: minmax(0, 1fr);
+    width: 84px;
+    padding: 0.5rem;
+    border-top: 0;
+    border-left: 1px solid #000;
+  }
+  .mtab {
+    min-height: 0;
+  }
+  .view-hint {
+    display: none;
+  }
+  .view-head {
+    min-height: 40px;
+    padding-top: 0.25rem;
+  }
+  .chips {
+    padding-top: 0.25rem;
+  }
+  .topbar {
+    padding-top: calc(env(safe-area-inset-top) + 0.25rem);
+    padding-bottom: 0.25rem;
+  }
+  .mix-head {
+    min-height: 36px;
+  }
+  .mix-name {
+    font-size: 1rem;
+  }
+}

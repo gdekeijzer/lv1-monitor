@@ -3,10 +3,11 @@
  * Geen beheer: dat zit in de admin (/admin).
  */
 import { render } from 'preact';
-import { useEffect, useState } from 'preact/hooks';
-import { Bridge, type AppState } from './store.ts';
-import { fmtDb } from './fader.tsx';
-import { ChannelStrips, ConnLed, EqView, GroupView, GROUP_COLOR, MasterStrip, Scribble, Toasts, auxColor, textOn, useBridge } from './mixer.tsx';
+import { useEffect, useMemo, useState } from 'preact/hooks';
+import { Bridge, chKey, type AppState, type ChannelState, type GroupState } from './store.ts';
+import { Slider, fmtDb, fmtPan } from './fader.tsx';
+import { ConnLed, EqView, GROUP_COLOR, Scribble, Toasts, auxColor, channelColor, textOn, useBridge } from './mixer.tsx';
+import { Strip } from './strip.tsx';
 import './style.css';
 
 // Oude engineer-link (#/engineer) wijst nu naar de admin.
@@ -25,14 +26,16 @@ function Monitor() {
       <header class="topbar" style={{ '--mix': color }}>
         {s.aux !== undefined ? (
           <button
-            class="mix-title"
-            style={{ background: color, color: textOn(color) }}
+            class="mix-head"
             onClick={locked ? undefined : () => bridge.selectAux(undefined)}
             disabled={locked}
             title={locked ? 'Vastgezet op deze telefoon; de engineer kan wisselen' : 'Andere mix kiezen'}
           >
-            <span class="mix-num">{s.aux + 1}</span>
-            {aux?.name ?? `Aux ${s.aux + 1}`}
+            <span class="mix-bar" style={{ background: color }} aria-hidden="true" />
+            <span class="mix-meta">
+              <span class="mix-sub">MIX {s.aux + 1}{locked ? ' · JOUW MIX' : ''}</span>
+              <span class="mix-name">{aux?.name ?? `Aux ${s.aux + 1}`}</span>
+            </span>
             {!locked && <span class="chev">▾</span>}
           </button>
         ) : (
@@ -88,52 +91,263 @@ function AuxPicker({ s }: { s: AppState }) {
   );
 }
 
-type Sel = { kind: 'group'; id: string } | { kind: 'channels' } | { kind: 'master' } | { kind: 'eq' };
+/** Schermen: groepen naast elkaar, één groep open, alle kanalen, EQ. */
+type View = { tab: 'groups' } | { tab: 'group'; id: string } | { tab: 'channels' } | { tab: 'eq' };
+type Tab = 'groups' | 'channels' | 'eq';
 
 function Musician({ s }: { s: AppState }) {
-  const [sel, setSel] = useState<Sel>(() => (s.groups[0] ? { kind: 'group', id: s.groups[0].id } : { kind: 'channels' }));
-  const group = sel.kind === 'group' ? s.groups.find((g) => g.id === sel.id) : undefined;
+  const [view, setView] = useState<View>({ tab: 'groups' });
+  const group = view.tab === 'group' ? s.groups.find((g) => g.id === view.id) : undefined;
   useEffect(() => {
-    // Groep verwijderd, of groepen kwamen pas na het eerste beeld binnen.
-    if (sel.kind === 'group' && !group) setSel(s.groups[0] ? { kind: 'group', id: s.groups[0].id } : { kind: 'channels' });
-  }, [s.groups, sel, group]);
+    // Groep verwijderd terwijl hij open stond.
+    if (view.tab === 'group' && !group) setView({ tab: 'groups' });
+  }, [view, group]);
+  const tab: Tab = view.tab === 'group' ? 'groups' : view.tab;
 
   return (
     <main class="musician">
-      <nav class="bank" aria-label="Groepen">
-        {s.groups.map((g) => (
-          <Scribble
-            key={g.id}
-            class="bank-key"
-            name={g.name}
-            sub={fmtDb(g.position)}
-            color={g.color ?? GROUP_COLOR}
-            selected={sel.kind === 'group' && sel.id === g.id}
-            onClick={() => setSel({ kind: 'group', id: g.id })}
-          />
-        ))}
-        <button class={`key bank-alt${sel.kind === 'channels' ? ' lit' : ''}`} onClick={() => setSel({ kind: 'channels' })}>
-          Kanalen
-        </button>
-        <button class={`key bank-alt${sel.kind === 'master' ? ' lit' : ''}${s.master.muted ? ' alarm' : ''}`} onClick={() => setSel({ kind: 'master' })}>
-          Master
-          <span class="key-sub">{s.master.muted ? 'MUTE' : fmtDb(s.master.gain)}</span>
-        </button>
-        <button class={`key bank-alt${sel.kind === 'eq' ? ' lit' : ''}`} onClick={() => setSel({ kind: 'eq' })}>
-          EQ
-        </button>
-      </nav>
       <section class="detail">
-        {group && <GroupView bridge={bridge} s={s} g={group} />}
-        {sel.kind === 'channels' && <ChannelStrips bridge={bridge} s={s} />}
-        {sel.kind === 'master' && (
-          <div class="master-view">
-            <MasterStrip bridge={bridge} s={s} />
+        {view.tab === 'groups' && <GroupsView s={s} open={(id) => setView({ tab: 'group', id })} />}
+        {group && <GroupStrips s={s} g={group} onBack={() => setView({ tab: 'groups' })} />}
+        {view.tab === 'channels' && <AllStrips s={s} />}
+        {view.tab === 'eq' && (
+          <div class="eq-wrap">
+            <EqView bridge={bridge} s={s} />
           </div>
         )}
-        {sel.kind === 'eq' && <EqView bridge={bridge} s={s} />}
       </section>
+      <TabBar tab={tab} onTab={(t) => setView({ tab: t })} />
     </main>
+  );
+}
+
+const TABS: { id: Tab; label: string; icon: string }[] = [
+  { id: 'groups', label: 'Groepen', icon: 'M6 3v18M12 3v18M18 3v18M4 15h4M10 8h4M16 12h4' },
+  { id: 'channels', label: 'Kanalen', icon: 'M4 6h16M4 12h16M4 18h16' },
+  { id: 'eq', label: 'EQ', icon: 'M2 14c3 0 3-6 6-6s3 9 6 9 3-6 6-6 2 2 2 2' },
+];
+
+/** Tabbalk onderin; liggend staat hij als kolom aan de zijkant. */
+function TabBar({ tab, onTab }: { tab: Tab; onTab: (t: Tab) => void }) {
+  return (
+    <nav class="tabbar" aria-label="Weergave">
+      {TABS.map((t) => (
+        <button key={t.id} class={`mtab${t.id === tab ? ' on' : ''}`} aria-current={t.id === tab ? 'page' : undefined} onClick={() => onTab(t.id)}>
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d={t.icon} />
+          </svg>
+          <span>{t.label}</span>
+        </button>
+      ))}
+    </nav>
+  );
+}
+
+/** Groepen naast elkaar als faders, de master vast rechts. */
+function GroupsView({ s, open }: { s: AppState; open: (id: string) => void }) {
+  const compact = useCompact();
+  return (
+    <div class="strip-view">
+      {s.groups.length > 0 && <p class="view-hint">Tik op een groepsnaam voor de losse kanalen</p>}
+      <div class="groups-row">
+        <div class="strip-scroll">
+          {s.groups.map((g) => (
+            <Strip
+              key={g.id}
+              kind="group"
+              tag={g.members.length === 1 ? '1 KANAAL' : `${g.members.length} KANALEN`}
+              name={g.name}
+              color={g.color ?? GROUP_COLOR}
+              value={g.position}
+              compact={compact}
+              onName={() => open(g.id)}
+              nameTitle="kanalen tonen"
+              onChange={(db, final) => bridge.setGroup(g.id, db, final)}
+              button={{ label: 'OPEN', tone: 'open', title: `Kanalen van ${g.name}`, onPress: () => open(g.id) }}
+            />
+          ))}
+          {s.groups.length === 0 && (
+            <div class="empty">
+              Deze mix heeft nog geen groepen. De engineer maakt ze; tot die tijd regel je per kanaal onder <b>Kanalen</b>.
+            </div>
+          )}
+        </div>
+        <span class="strip-divider" aria-hidden="true" />
+        <div class="master-fixed">
+          <MasterStrip s={s} />
+        </div>
+      </div>
+    </div>
+  );
+}
+/** Lage schermen (telefoon liggend): kortere faders. */
+function useCompact(): boolean {
+  const q = '(max-height: 560px)';
+  const [c, set] = useState(() => matchMedia(q).matches);
+  useEffect(() => {
+    const m = matchMedia(q);
+    const on = () => set(m.matches);
+    m.addEventListener('change', on);
+    return () => m.removeEventListener('change', on);
+  }, []);
+  return c;
+}
+
+/** Kleur van de (eerste) groep waar een kanaal in zit. */
+function homeColor(s: AppState, c: ChannelState): string | undefined {
+  const g = s.groups.find((x) => x.members.some((m) => chKey(m) === chKey(c)));
+  return g ? (g.color ?? GROUP_COLOR) : undefined;
+}
+
+function ChannelStrip({ s, c, compact, picked, onPick }: { s: AppState; c: ChannelState; compact: boolean; picked: boolean; onPick: () => void }) {
+  const color = channelColor(s, c);
+  return (
+    <Strip
+      kind="channel"
+      tag={c.type === 1 ? `GRP ${c.index + 1}` : c.type === 2 ? `FX ${c.index + 1}` : `CH ${c.index + 1}`}
+      name={c.name}
+      color={color}
+      stripe={homeColor(s, c)}
+      value={c.gain}
+      off={!c.on}
+      selected={picked}
+      compact={compact}
+      onName={onPick}
+      nameTitle="pan"
+      onChange={(db, final) => bridge.setGain(c, db, final)}
+      button={{ label: 'ON', tone: 'on', lit: c.on, title: c.on ? 'Kanaal uit' : 'Kanaal aan', onPress: () => bridge.setOn(c, !c.on) }}
+    />
+  );
+}
+
+/** Pan van het gekozen kanaal, onder de stroken (wordt in 5.3 het fijn-regelen-venster). */
+function PanPanel({ s, k, onClose }: { s: AppState; k: string | undefined; onClose: () => void }) {
+  const c = s.channels.find((x) => chKey(x) === k);
+  if (!c) return null;
+  return (
+    <div class="strip-panel">
+      <Slider label={`${c.name} pan`} value={c.pan} min={-45} max={45} reset={0} centered format={fmtPan} onChange={(v, final) => bridge.setPan(c, Math.round(v * 10) / 10, final)} />
+      <button class="close" onClick={onClose} aria-label="Sluiten">
+        ×
+      </button>
+    </div>
+  );
+}
+
+/** Groep open: de groepsfader en ernaast de losse kanalen van die groep. */
+function GroupStrips({ s, g, onBack }: { s: AppState; g: GroupState; onBack: () => void }) {
+  const compact = useCompact();
+  const [pick, setPick] = useState<string>();
+  const byKey = useMemo(() => new Map(s.channels.map((c) => [chKey(c), c])), [s.channels]);
+  const members = g.members.map((m) => byKey.get(chKey(m))).filter((c): c is ChannelState => !!c);
+  const color = g.color ?? GROUP_COLOR;
+  return (
+    <div class="strip-view">
+      <div class="view-head">
+        <button class="back" onClick={onBack}>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true">
+            <path d="M15 5 8 12l7 7" />
+          </svg>
+          Groepen
+        </button>
+        <span class="view-title">
+          <span class="view-swatch" style={{ background: color }} />
+          {g.name}
+        </span>
+        <span class="view-sub">{members.length === 1 ? '1 kanaal' : `${members.length} kanalen`}</span>
+      </div>
+      <div class="strip-scroll">
+        <Strip kind="group" tag="GROEP" name={g.name} color={color} value={g.position} compact={compact} selected onChange={(db, final) => bridge.setGroup(g.id, db, final)} />
+        <span class="strip-divider" aria-hidden="true" />
+        {members.map((c) => (
+          <ChannelStrip key={chKey(c)} s={s} c={c} compact={compact} picked={pick === chKey(c)} onPick={() => setPick(pick === chKey(c) ? undefined : chKey(c))} />
+        ))}
+        {members.length === 0 && <div class="empty">Deze groep heeft nog geen kanalen.</div>}
+      </div>
+      <PanPanel s={s} k={pick} onClose={() => setPick(undefined)} />
+    </div>
+  );
+}
+
+/** Alleen kanalen die aan staan (standaard aan; bewaard op deze telefoon). */
+function useOnlyOn(): [boolean, (v: boolean) => void] {
+  const [v, set] = useState(() => localStorage.getItem('lv1.onlyOn') !== '0');
+  return [v, (x) => {
+    localStorage.setItem('lv1.onlyOn', x ? '1' : '0');
+    set(x);
+  }];
+}
+
+/** Alle kanalen, met Alleen ON en een filter per groep. */
+function AllStrips({ s }: { s: AppState }) {
+  const compact = useCompact();
+  const [onlyOn, setOnlyOn] = useOnlyOn();
+  const [filter, setFilter] = useState<string>('all'); // 'all' | 'loose' | groep-id
+  const [pick, setPick] = useState<string>();
+  const grouped = useMemo(() => new Set(s.groups.flatMap((g) => g.members.map(chKey))), [s.groups]);
+  const g = s.groups.find((x) => x.id === filter);
+  const inFilter = (c: ChannelState) =>
+    filter === 'all' ? true : filter === 'loose' ? !grouped.has(chKey(c)) : !!g?.members.some((m) => chKey(m) === chKey(c));
+  const base = s.channels.filter(inFilter);
+  const shown = base.filter((c) => !onlyOn || c.on);
+  const hidden = base.length - shown.length;
+  return (
+    <div class="strip-view">
+      <div class="view-head">
+        <span class="view-title">
+          Kanalen <span class="view-sub">{shown.length} van {s.channels.length}</span>
+        </span>
+        <button class={`toggle-chip${onlyOn ? ' on' : ''}`} aria-pressed={onlyOn} onClick={() => setOnlyOn(!onlyOn)} title="Kanalen die uit staan verbergen">
+          <span class="chip-led" aria-hidden="true" />
+          Alleen ON
+        </button>
+      </div>
+      {s.groups.length > 0 && (
+        <div class="chips" role="group" aria-label="Filter op groep">
+          {[{ id: 'all', name: 'Alle', color: '#e7e9ee' }, ...s.groups.map((x) => ({ id: x.id, name: x.name, color: x.color ?? GROUP_COLOR })), { id: 'loose', name: 'Los', color: '#6b6e74' }].map((c) => (
+            <button key={c.id} class={`chip${filter === c.id ? ' on' : ''}`} aria-pressed={filter === c.id} onClick={() => setFilter(c.id)}>
+              <span class="chip-dot" style={{ background: c.color }} />
+              {c.name}
+            </button>
+          ))}
+        </div>
+      )}
+      <div class="strip-scroll">
+        {shown.map((c) => (
+          <ChannelStrip key={chKey(c)} s={s} c={c} compact={compact} picked={pick === chKey(c)} onPick={() => setPick(pick === chKey(c) ? undefined : chKey(c))} />
+        ))}
+        {shown.length === 0 && (
+          <div class="empty">
+            {base.length === 0 ? 'Geen kanalen in deze keuze.' : hidden === 1 ? 'Dit kanaal staat uit.' : `Alle ${hidden} kanalen hier staan uit.`}
+            {hidden > 0 && (
+              <button class="link" onClick={() => setOnlyOn(false)}>
+                Toon ze
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+      <PanPanel s={s} k={pick} onClose={() => setPick(undefined)} />
+      {onlyOn && hidden > 0 && <p class="view-hint bottom">{hidden === 1 ? '1 kanaal staat uit en is verborgen' : `${hidden} kanalen staan uit en zijn verborgen`}</p>}
+    </div>
+  );
+}
+
+function MasterStrip({ s }: { s: AppState }) {
+  const compact = useCompact();
+  const color = auxColor(s, s.aux);
+  const name = s.console?.auxes.find((a) => a.index === s.aux)?.name ?? 'Master';
+  return (
+    <Strip
+      kind="master"
+      tag="MIX"
+      name={name}
+      color={color}
+      value={s.master.gain ?? -144}
+      compact={compact}
+      onChange={(db, final) => bridge.setMaster(db, final)}
+      button={{ label: 'MUTE', tone: 'mute', lit: !!s.master.muted, onPress: () => bridge.setMute(!s.master.muted) }}
+    />
   );
 }
 

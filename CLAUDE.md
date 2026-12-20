@@ -153,6 +153,12 @@ Plan: docs/plan-iteratie-3.md. Gebouwd (alleen tegen de nep-LV1 getest):
   groepseditor/mixnaam/EQ, AdminViews = shows/profielen/telefoons/bridge). Kanalen in rijen
   naar de vensterhoogte, faders 230–320 pt. Alleen tegen de nep-LV1 getest.
 
+## Iteratie 5 (gepland 2026-12-20): monitor-app opnieuw ingedeeld
+Plan: docs/plan-iteratie-5.md. Mockups: claude.ai-artifact "LV1 Monitor-app (telefoon) — nieuwe
+opzet". Groepen naast elkaar met master vast rechts, groep openen voor losse kanalen. Alle
+handigheidjes gaan mee: IK-kanaal, fijn regelen, ongedaan maken, slot, DIM, groep-ON, scherm aan,
+klik bij 0 dB, verzoek aan de engineer; signaallampje na onderzoek 3.0.
+
 ## Fase 2: PWA
 - Gekozen: Preact + Vite (2026-12-08). Bridge serveert web/dist.
 - Werkt tegen de nep-LV1: mix kiezen, groepen maken (engineer), groep/kanaal/master/mute,

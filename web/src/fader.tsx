@@ -54,6 +54,10 @@ interface FaderProps {
   format?: (db: number) => string;
   /** Kleur van de knoplijn (kanaal- of groepskleur). */
   color?: string;
+  /** Waardevenster boven (standaard) of onder de fader. */
+  readout?: 'top' | 'bottom';
+  /** Donkere knop (master). */
+  dark?: boolean;
 }
 
 /** Schaalstreepjes; de kleine fader toont minder getallen. */
@@ -65,7 +69,7 @@ const scaleLabel = (db: number) => (db <= -144 ? '∞' : db > 0 ? `+${db}` : Str
 const FINE_HOLD_MS = 350;
 const FINE_FACTOR = 0.25;
 
-export function Fader({ value, onChange, label, size = 'small', disabled, format = fmtDb, color }: FaderProps) {
+export function Fader({ value, onChange, label, size = 'small', disabled, format = fmtDb, color, readout = 'top', dark }: FaderProps) {
   const track = useRef<HTMLDivElement>(null);
   const drag = useRef<{ startY: number; startPos: number; id: number; moved: boolean; fine: boolean; timer?: ReturnType<typeof setTimeout> } | null>(
     null,
@@ -101,7 +105,7 @@ export function Fader({ value, onChange, label, size = 'small', disabled, format
 
   return (
     <div
-      class={`fader fader-${size}${active ? ' active' : ''}${fine ? ' fine' : ''}${disabled ? ' disabled' : ''}`}
+      class={`fader fader-${size}${active ? ' active' : ''}${fine ? ' fine' : ''}${disabled ? ' disabled' : ''}${readout === 'bottom' ? ' readout-bottom' : ''}${dark ? ' dark' : ''}`}
       style={color ? { '--cap-line': color } : undefined}
     >
       <div class="fader-readout">{format(value)}</div>
