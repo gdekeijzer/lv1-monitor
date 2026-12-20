@@ -1723,7 +1723,7 @@ legend {
 .tabbar {
   flex: none;
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 6px;
   padding: 0.5rem 0.6rem 0.6rem;
   background: #16171a;
@@ -2041,4 +2041,82 @@ legend {
 }
 .key.sheet-act:disabled {
   opacity: 0.4;
+}
+
+/* ------------------------------------------------------------------ ongedaan en slot (5.4) */
+
+.icon-key {
+  width: 44px;
+  height: 44px;
+  flex: none;
+  border-radius: 8px;
+  border: 1px solid #000;
+  background: linear-gradient(#30353e, #22262d);
+  color: #c9cbcf;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.icon-key:disabled {
+  opacity: 0.35;
+}
+.mtab.lock-tab.locked {
+  background: rgba(255, 178, 36, 0.18);
+  color: var(--accent);
+}
+.mtab.lock-tab {
+  position: relative;
+  overflow: hidden;
+  touch-action: none;
+}
+.mtab.lock-tab.holding::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 4px;
+  width: 100%;
+  background: var(--accent);
+  transform-origin: left;
+  animation: lock-hold 1s linear forwards;
+}
+@keyframes lock-hold {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mtab.lock-tab.holding::after {
+    animation: none;
+  }
+}
+.lock-banner {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin: 0.5rem 0.75rem 0;
+  padding: 0.55rem 0.75rem;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 178, 36, 0.5);
+  background: rgba(255, 178, 36, 0.14);
+  color: #ffd9a3;
+  font-size: 0.8rem;
+}
+.lock-banner b {
+  color: var(--accent);
+}
+.lock-banner svg {
+  color: var(--accent);
+  flex: none;
+}
+.eq-wrap.locked {
+  pointer-events: none;
+  opacity: 0.5;
+}
+.ustrip .fader.disabled {
+  opacity: 0.55;
 }

@@ -52,7 +52,23 @@ export interface AppState {
   error?: string;
   /** Mededeling (geen fout), bijv. na het toepassen van een profiel. */
   notice?: string;
+  /** Eigen wijzigingen die ongedaan gemaakt kunnen worden (nieuwste eerst: label). */
+  undo: { count: number; label?: string };
 }
+
+/** Eén wijziging binnen een ongedaan-stap. */
+type UndoChange =
+  | { kind: 'gain' | 'pan'; ch: ChannelRef; before: number; after: number }
+  | { kind: 'on'; ch: ChannelRef; before: boolean; after: boolean }
+  | { kind: 'master'; before: number; after: number }
+  | { kind: 'mute'; before: boolean; after: boolean }
+  /** Groepsbeweging: kanalen terug naar hun stand van voor het gebaar (zonder controle). */
+  | { kind: 'group'; before: { ch: ChannelRef; gain: number }[] };
+interface UndoStep {
+  label: string;
+  changes: UndoChange[];
+}
+const MAX_UNDO = 20;
 
 const PIN_KEY = 'lv1monitor.pin';
 const AUX_KEY = 'lv1monitor.aux';
@@ -130,6 +146,7 @@ export class Bridge {
     pinRequired: true,
     channelColors: {},
     logs: [],
+    undo: { count: 0 },
   };
   readonly mode: 'monitor' | 'admin';
   /** Admin: mixen waarop we (nog) geabonneerd zijn, laatst gebruikte achteraan. */
@@ -144,6 +161,9 @@ export class Bridge {
   private errorTimer?: ReturnType<typeof setTimeout>;
   private noticeTimer?: ReturnType<typeof setTimeout>;
   private readonly url: string;
+  /** Ongedaan maken: afgesloten stappen en gebaren die nog bezig zijn (sleutel → stand vooraf). */
+  private undoSteps: UndoStep[] = [];
+  private gesture = new Map<string, { before: number | { ch: ChannelRef; gain: number }[] }>();
 
   constructor(opts: BridgeOptions) {
     this.mode = opts.mode;
@@ -392,7 +412,9 @@ export class Bridge {
       } else this.raw({ type: 'unsubscribe', aux: prev });
     }
     this.warm = this.warm.filter((a) => a !== aux);
-    this.set({ aux, auxStatus: undefined, channels: [], master: {}, eq: {}, groups: [] });
+    this.undoSteps = [];
+    this.gesture.clear();
+    this.set({ aux, auxStatus: undefined, channels: [], master: {}, eq: {}, groups: [], undo: { count: 0 } });
     if (aux !== undefined && this.subscribedHere) this.raw({ type: 'subscribe', aux });
   }
 
@@ -484,40 +506,48 @@ export class Bridge {
     this.set({ channels: this.state.channels.map((c) => (chKey(c) === k ? { ...c, ...patch } : c)) });
   }
 
-  setGain(ch: ChannelRef, gain: number, final = false) {
+  setGain(ch: ChannelRef, gain: number, final = false, record = true) {
     const aux = this.state.aux;
     if (aux === undefined) return;
+    if (record) this.track(`gain:${chKey(ch)}`, this.channel(ch)?.gain, final, (before) => ({ label: this.channel(ch)?.name ?? 'kanaal', changes: [{ kind: 'gain', ch, before, after: gain }] }));
     this.patchChannel(ch, { gain });
     const key = `gain:${chKey(ch)}`;
     this.coalesced(key, { type: 'setSend', aux, ch: { type: ch.type, index: ch.index }, gain });
     if (final) this.flush(key);
   }
 
-  setOn(ch: ChannelRef, on: boolean) {
+  setOn(ch: ChannelRef, on: boolean, record = true) {
     if (this.state.aux === undefined) return;
+    const was = this.channel(ch)?.on;
+    if (record && was !== undefined && was !== on)
+      this.pushUndo({ label: `${this.channel(ch)?.name ?? 'kanaal'} ${on ? 'aan' : 'uit'}`, changes: [{ kind: 'on', ch, before: was, after: on }] });
     this.patchChannel(ch, { on });
     this.raw({ type: 'setSend', aux: this.state.aux, ch: { type: ch.type, index: ch.index }, on });
   }
 
-  setPan(ch: ChannelRef, pan: number, final = false) {
+  setPan(ch: ChannelRef, pan: number, final = false, record = true) {
     const aux = this.state.aux;
     if (aux === undefined) return;
+    if (record) this.track(`pan:${chKey(ch)}`, this.channel(ch)?.pan, final, (before) => ({ label: `pan ${this.channel(ch)?.name ?? ''}`, changes: [{ kind: 'pan', ch, before, after: pan }] }));
     this.patchChannel(ch, { pan });
     const key = `pan:${chKey(ch)}`;
     this.coalesced(key, { type: 'setSend', aux, ch: { type: ch.type, index: ch.index }, pan });
     if (final) this.flush(key);
   }
 
-  setMaster(gain: number, final = false) {
+  setMaster(gain: number, final = false, record = true) {
     const aux = this.state.aux;
     if (aux === undefined) return;
+    if (record) this.track('master', this.state.master.gain, final, (before) => ({ label: 'master', changes: [{ kind: 'master', before, after: gain }] }));
     this.set({ master: { ...this.state.master, gain } });
     this.coalesced('master', { type: 'setMaster', aux, gain });
     if (final) this.flush('master');
   }
 
-  setMute(muted: boolean) {
+  setMute(muted: boolean, record = true) {
     if (this.state.aux === undefined) return;
+    const was = !!this.state.master.muted;
+    if (record && was !== muted) this.pushUndo({ label: muted ? 'mute' : 'mute uit', changes: [{ kind: 'mute', before: was, after: muted }] });
     this.set({ master: { ...this.state.master, muted } });
     this.raw({ type: 'setMaster', aux: this.state.aux, muted });
   }
@@ -535,6 +565,20 @@ export class Bridge {
   setGroup(id: string, value: number, final = false) {
     const aux = this.state.aux;
     if (aux === undefined) return;
+    const g = this.state.groups.find((x) => x.id === id);
+    const gk = `group:${id}`;
+    if (!this.gesture.has(gk) && g) {
+      const before = g.members.flatMap((m) => {
+        const c = this.channel(m);
+        return c ? [{ ch: { type: c.type, index: c.index }, gain: c.gain }] : [];
+      });
+      this.gesture.set(gk, { before });
+    }
+    if (final) {
+      const b = this.gesture.get(gk)?.before;
+      this.gesture.delete(gk);
+      if (Array.isArray(b) && g) this.pushUndo({ label: `groep ${g.name}`, changes: [{ kind: 'group', before: b }] });
+    }
     this.set({ groups: this.state.groups.map((g) => (g.id === id ? { ...g, position: value } : g)) });
     const key = `group:${id}`;
     this.coalesced(key, { type: 'setGroup', aux, id, value });
@@ -542,6 +586,80 @@ export class Bridge {
       this.flush(key);
       this.raw({ type: 'endGroup', aux, id });
     }
+  }
+
+  // ---------------------------------------------------------------- ongedaan maken
+
+  private channel(ch: ChannelRef): ChannelState | undefined {
+    const k = chKey(ch);
+    return this.state.channels.find((c) => chKey(c) === k);
+  }
+
+  /** Begin van een gebaar onthouden; bij `final` wordt het één ongedaan-stap. */
+  private track(key: string, current: number | undefined, final: boolean, make: (before: number) => UndoStep) {
+    if (!this.gesture.has(key) && current !== undefined) this.gesture.set(key, { before: current });
+    if (!final) return;
+    const b = this.gesture.get(key)?.before;
+    this.gesture.delete(key);
+    if (typeof b === 'number') {
+      const step = make(b);
+      const c = step.changes[0];
+      if (c && 'after' in c && typeof c.after === 'number' && Math.abs(c.after - b) < 0.05) return; // niets veranderd
+      this.pushUndo(step);
+    }
+  }
+
+  private pushUndo(step: UndoStep) {
+    this.undoSteps = [...this.undoSteps.slice(-(MAX_UNDO - 1)), step];
+    this.set({ undo: { count: this.undoSteps.length, label: step.label } });
+  }
+
+  /**
+   * Laatste eigen stap terugzetten. Alleen als de waarde nog is wat deze telefoon zette: heeft de
+   * engineer of iemand anders hem intussen veranderd, dan slaan we die stap over.
+   */
+  undo() {
+    const step = this.undoSteps.pop();
+    if (!step) return;
+    let skipped = 0;
+    for (const c of step.changes) {
+      switch (c.kind) {
+        case 'gain': {
+          const now = this.channel(c.ch)?.gain;
+          if (now === undefined || Math.abs(now - c.after) > 0.15) skipped++;
+          else this.setGain(c.ch, c.before, true, false);
+          break;
+        }
+        case 'pan': {
+          const now = this.channel(c.ch)?.pan;
+          if (now === undefined || Math.abs(now - c.after) > 0.6) skipped++;
+          else this.setPan(c.ch, c.before, true, false);
+          break;
+        }
+        case 'on':
+          if (this.channel(c.ch)?.on !== c.after) skipped++;
+          else this.setOn(c.ch, c.before, false);
+          break;
+        case 'master': {
+          const now = this.state.master.gain;
+          if (now === undefined || Math.abs(now - c.after) > 0.15) skipped++;
+          else this.setMaster(c.before, true, false);
+          break;
+        }
+        case 'mute':
+          if (!!this.state.master.muted !== c.after) skipped++;
+          else this.setMute(c.before, false);
+          break;
+        case 'group':
+          for (const m of c.before) this.setGain(m.ch, m.gain, true, false);
+          break;
+      }
+    }
+    const last = this.undoSteps[this.undoSteps.length - 1];
+    this.set({ undo: { count: this.undoSteps.length, label: last?.label } });
+    clearTimeout(this.noticeTimer);
+    this.set({ notice: skipped ? `Niet teruggezet: ${step.label} is intussen door iemand anders veranderd` : `Ongedaan: ${step.label}` });
+    this.noticeTimer = setTimeout(() => this.set({ notice: undefined }), 3000);
   }
 
   defineGroup(group: { id?: string; name: string; members: ChannelRef[]; color?: string }) {

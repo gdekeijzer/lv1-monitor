@@ -15,8 +15,18 @@ if (location.hash.startsWith('#/engineer')) location.replace('/admin');
 
 const bridge = new Bridge({ mode: 'monitor' });
 
+/** Slot: faders vast tijdens het spelen. Bewaard op deze telefoon. */
+function useLock(): [boolean, (v: boolean) => void] {
+  const [v, set] = useState(() => localStorage.getItem('lv1.locked') === '1');
+  return [v, (x) => {
+    localStorage.setItem('lv1.locked', x ? '1' : '0');
+    set(x);
+  }];
+}
+
 function Monitor() {
   const s = useBridge(bridge);
+  const [padLock, setPadLock] = useLock();
   const locked = !!s.device?.locked && s.role !== 'engineer';
   const aux = s.console?.auxes.find((a) => a.index === s.aux);
   const color = auxColor(s, s.aux);
@@ -42,6 +52,20 @@ function Monitor() {
           <span class="brand">LV1 Monitor</span>
         )}
         <span class="spacer" />
+        {s.aux !== undefined && (
+          <button
+            class="icon-key"
+            onClick={() => bridge.undo()}
+            disabled={padLock || s.undo.count === 0}
+            aria-label={s.undo.label ? `Ongedaan maken: ${s.undo.label}` : 'Ongedaan maken'}
+            title={s.undo.label ? `Ongedaan maken: ${s.undo.label}` : 'Niets om ongedaan te maken'}
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M9 14 4 9l5-5" />
+              <path d="M4 9h10a6 6 0 0 1 0 12h-3" />
+            </svg>
+          </button>
+        )}
         {location.protocol === 'http:' && s.httpsPort && (
           <a class="link-key" href="/setup" title="Als app op je beginscherm zetten">
             Installeren
@@ -55,7 +79,7 @@ function Monitor() {
       ) : s.auxStatus !== 'ready' && s.channels.length === 0 ? (
         <div class="empty">Verbinden met de mix…</div>
       ) : (
-        <Musician s={s} />
+        <Musician s={s} locked={padLock} setLocked={setPadLock} />
       )}
     </div>
   );
@@ -95,7 +119,7 @@ function AuxPicker({ s }: { s: AppState }) {
 type View = { tab: 'groups' } | { tab: 'group'; id: string } | { tab: 'channels' } | { tab: 'eq' };
 type Tab = 'groups' | 'channels' | 'eq';
 
-function Musician({ s }: { s: AppState }) {
+function Musician({ s, locked, setLocked }: { s: AppState; locked: boolean; setLocked: (v: boolean) => void }) {
   const [view, setView] = useState<View>({ tab: 'groups' });
   const group = view.tab === 'group' ? s.groups.find((g) => g.id === view.id) : undefined;
   useEffect(() => {
@@ -107,16 +131,26 @@ function Musician({ s }: { s: AppState }) {
   return (
     <main class="musician">
       <section class="detail">
-        {view.tab === 'groups' && <GroupsView s={s} open={(id) => setView({ tab: 'group', id })} />}
-        {group && <GroupStrips s={s} g={group} onBack={() => setView({ tab: 'groups' })} />}
-        {view.tab === 'channels' && <AllStrips s={s} />}
+        {locked && (
+          <div class="lock-banner" role="status">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M6 11h12v10H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3" />
+            </svg>
+            <span>
+              <b>Vergrendeld</b> · houd SLOT 1 s vast om te ontgrendelen
+            </span>
+          </div>
+        )}
+        {view.tab === 'groups' && <GroupsView s={s} locked={locked} open={(id) => setView({ tab: 'group', id })} />}
+        {group && <GroupStrips s={s} g={group} locked={locked} onBack={() => setView({ tab: 'groups' })} />}
+        {view.tab === 'channels' && <AllStrips s={s} locked={locked} />}
         {view.tab === 'eq' && (
-          <div class="eq-wrap">
+          <div class={`eq-wrap${locked ? ' locked' : ''}`} aria-disabled={locked}>
             <EqView bridge={bridge} s={s} />
           </div>
         )}
       </section>
-      <TabBar tab={tab} onTab={(t) => setView({ tab: t })} />
+      <TabBar tab={tab} onTab={(t) => setView({ tab: t })} locked={locked} setLocked={setLocked} />
     </main>
   );
 }
@@ -128,7 +162,17 @@ const TABS: { id: Tab; label: string; icon: string }[] = [
 ];
 
 /** Tabbalk onderin; liggend staat hij als kolom aan de zijkant. */
-function TabBar({ tab, onTab }: { tab: Tab; onTab: (t: Tab) => void }) {
+const LOCK_ICON = 'M6 11h12v10H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3';
+const UNLOCK_ICON = 'M6 11h12v10H6zM8.5 11V8a3.5 3.5 0 0 1 6.8-1.2';
+const UNLOCK_HOLD_MS = 1000;
+
+function TabBar({ tab, onTab, locked, setLocked }: { tab: Tab; onTab: (t: Tab) => void; locked: boolean; setLocked: (v: boolean) => void }) {
+  const [holding, setHolding] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout>>();
+  const cancel = () => {
+    clearTimeout(timer.current);
+    setHolding(false);
+  };
   return (
     <nav class="tabbar" aria-label="Weergave">
       {TABS.map((t) => (
@@ -139,12 +183,38 @@ function TabBar({ tab, onTab }: { tab: Tab; onTab: (t: Tab) => void }) {
           <span>{t.label}</span>
         </button>
       ))}
+      <button
+        class={`mtab lock-tab${locked ? ' on locked' : ''}${holding ? ' holding' : ''}`}
+        aria-pressed={locked}
+        aria-label={locked ? 'Vergrendeld; houd 1 seconde vast om te ontgrendelen' : 'Vergrendelen'}
+        onClick={() => !locked && setLocked(true)}
+        onPointerDown={() => {
+          if (!locked) return;
+          setHolding(true);
+          timer.current = setTimeout(() => {
+            setHolding(false);
+            setLocked(false);
+          }, UNLOCK_HOLD_MS);
+        }}
+        onPointerUp={cancel}
+        onPointerLeave={cancel}
+        onPointerCancel={cancel}
+        onKeyDown={(e) => {
+          // Toetsenbord: Enter/spatie 1 s vasthouden kan niet goed; dubbel bevestigen.
+          if (locked && (e.key === 'Enter' || e.key === ' ') && confirm('Ontgrendelen?')) setLocked(false);
+        }}
+      >
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d={locked ? LOCK_ICON : UNLOCK_ICON} />
+        </svg>
+        <span>Slot</span>
+      </button>
     </nav>
   );
 }
 
 /** Groepen naast elkaar als faders, de master vast rechts. */
-function GroupsView({ s, open }: { s: AppState; open: (id: string) => void }) {
+function GroupsView({ s, open, locked }: { s: AppState; open: (id: string) => void; locked: boolean }) {
   const compact = useCompact();
   return (
     <div class="strip-view">
@@ -160,6 +230,7 @@ function GroupsView({ s, open }: { s: AppState; open: (id: string) => void }) {
               color={g.color ?? GROUP_COLOR}
               value={g.position}
               compact={compact}
+              disabled={locked}
               onName={() => open(g.id)}
               nameTitle="kanalen tonen"
               onChange={(db, final) => bridge.setGroup(g.id, db, final)}
@@ -174,7 +245,7 @@ function GroupsView({ s, open }: { s: AppState; open: (id: string) => void }) {
         </div>
         <span class="strip-divider" aria-hidden="true" />
         <div class="master-fixed">
-          <MasterStrip s={s} />
+          <MasterStrip s={s} locked={locked} />
         </div>
       </div>
     </div>
@@ -199,7 +270,7 @@ function homeColor(s: AppState, c: ChannelState): string | undefined {
   return g ? (g.color ?? GROUP_COLOR) : undefined;
 }
 
-function ChannelStrip({ s, c, compact, picked, onPick }: { s: AppState; c: ChannelState; compact: boolean; picked: boolean; onPick: () => void }) {
+function ChannelStrip({ s, c, compact, picked, onPick, locked }: { s: AppState; c: ChannelState; compact: boolean; picked: boolean; onPick: () => void; locked: boolean }) {
   const color = channelColor(s, c);
   return (
     <Strip
@@ -212,7 +283,8 @@ function ChannelStrip({ s, c, compact, picked, onPick }: { s: AppState; c: Chann
       off={!c.on}
       selected={picked}
       compact={compact}
-      onName={onPick}
+      disabled={locked}
+      onName={locked ? undefined : onPick}
       nameTitle="fijn regelen en pan"
       onChange={(db, final) => bridge.setGain(c, db, final)}
       button={{ label: 'ON', tone: 'on', lit: c.on, title: c.on ? 'Kanaal uit' : 'Kanaal aan', onPress: () => bridge.setOn(c, !c.on) }}
@@ -289,7 +361,7 @@ function FineSheet({ s, k, onClose }: { s: AppState; k: string | undefined; onCl
 }
 
 /** Groep open: de groepsfader en ernaast de losse kanalen van die groep. */
-function GroupStrips({ s, g, onBack }: { s: AppState; g: GroupState; onBack: () => void }) {
+function GroupStrips({ s, g, onBack, locked }: { s: AppState; g: GroupState; onBack: () => void; locked: boolean }) {
   const compact = useCompact();
   const [pick, setPick] = useState<string>();
   const byKey = useMemo(() => new Map(s.channels.map((c) => [chKey(c), c])), [s.channels]);
@@ -311,10 +383,10 @@ function GroupStrips({ s, g, onBack }: { s: AppState; g: GroupState; onBack: () 
         <span class="view-sub">{members.length === 1 ? '1 kanaal' : `${members.length} kanalen`}</span>
       </div>
       <div class="strip-scroll">
-        <Strip kind="group" tag="GROEP" name={g.name} color={color} value={g.position} compact={compact} selected onChange={(db, final) => bridge.setGroup(g.id, db, final)} />
+        <Strip kind="group" tag="GROEP" name={g.name} color={color} value={g.position} compact={compact} selected disabled={locked} onChange={(db, final) => bridge.setGroup(g.id, db, final)} />
         <span class="strip-divider" aria-hidden="true" />
         {members.map((c) => (
-          <ChannelStrip key={chKey(c)} s={s} c={c} compact={compact} picked={pick === chKey(c)} onPick={() => setPick(pick === chKey(c) ? undefined : chKey(c))} />
+          <ChannelStrip key={chKey(c)} s={s} c={c} compact={compact} locked={locked} picked={pick === chKey(c)} onPick={() => setPick(pick === chKey(c) ? undefined : chKey(c))} />
         ))}
         {members.length === 0 && <div class="empty">Deze groep heeft nog geen kanalen.</div>}
       </div>
@@ -333,7 +405,7 @@ function useOnlyOn(): [boolean, (v: boolean) => void] {
 }
 
 /** Alle kanalen, met Alleen ON en een filter per groep. */
-function AllStrips({ s }: { s: AppState }) {
+function AllStrips({ s, locked }: { s: AppState; locked: boolean }) {
   const compact = useCompact();
   const [onlyOn, setOnlyOn] = useOnlyOn();
   const [filter, setFilter] = useState<string>('all'); // 'all' | 'loose' | groep-id
@@ -368,7 +440,7 @@ function AllStrips({ s }: { s: AppState }) {
       )}
       <div class="strip-scroll">
         {shown.map((c) => (
-          <ChannelStrip key={chKey(c)} s={s} c={c} compact={compact} picked={pick === chKey(c)} onPick={() => setPick(pick === chKey(c) ? undefined : chKey(c))} />
+          <ChannelStrip key={chKey(c)} s={s} c={c} compact={compact} locked={locked} picked={pick === chKey(c)} onPick={() => setPick(pick === chKey(c) ? undefined : chKey(c))} />
         ))}
         {shown.length === 0 && (
           <div class="empty">
@@ -387,7 +459,7 @@ function AllStrips({ s }: { s: AppState }) {
   );
 }
 
-function MasterStrip({ s }: { s: AppState }) {
+function MasterStrip({ s, locked }: { s: AppState; locked: boolean }) {
   const compact = useCompact();
   const color = auxColor(s, s.aux);
   const name = s.console?.auxes.find((a) => a.index === s.aux)?.name ?? 'Master';
@@ -399,6 +471,7 @@ function MasterStrip({ s }: { s: AppState }) {
       color={color}
       value={s.master.gain ?? -144}
       compact={compact}
+      disabled={locked}
       onChange={(db, final) => bridge.setMaster(db, final)}
       button={{ label: 'MUTE', tone: 'mute', lit: !!s.master.muted, onPress: () => bridge.setMute(!s.master.muted) }}
     />
