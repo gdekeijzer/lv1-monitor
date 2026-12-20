@@ -113,6 +113,11 @@ web/                   Preact + Vite, twee apps: monitor.tsx (artiest, /) en adm
                        Types gedeeld met de bridge via src/bridge/api.ts. Build → web/dist.
 desktop/               Electron-app (Bridge + Admin): main.ts (bundel via esbuild → dist/main.mjs),
                        preload.cjs, launcher.html/js/css (startscherm). `npm run desktop`.
+macos/                 Native macOS-app (SwiftUI, gekozen 2026-12-20): Package.swift, Sources/LV1Monitor/
+                       (BridgeClient = ws als engineer, BridgeProcess = Node-bridge in de app,
+                       Discovery = Bonjour via NWBrowser, MainView, Controls = fader/pan/toetsen,
+                       SettingsView = ⌘,). build.sh maakt de .app (npm run mac). Alleen Command Line
+                       Tools: SwiftUI's @State-macro werkt dan niet, gebruik @StateObject/@Observable.
 src/cli.ts             test-CLI: `node src/cli.ts scan <ip>` / `node src/cli.ts connect <ip>`
 tools/pcap.ts          pcap-lezer met TCP-reassemblage (geen tshark nodig)
 tools/pcapdump.ts      `npm run dump -- research/01-handshake.pcap [--filter X] [--all]`
@@ -133,6 +138,14 @@ Plan: docs/plan-iteratie-3.md. Gebouwd (alleen tegen de nep-LV1 getest):
   (kleur, volgorde, kopiëren), bridge-status met QR en live log.
 - Mixnamen zijn een alias in de bridge en kleuren kiest de engineer, tot onderzoek 3.0 laat zien
   wat de console levert. Cue/solo en echte VU-meters wachten op dat onderzoek.
+
+## Iteratie 4 (2026-12-20): native macOS-app
+- Mockups: claude.ai-artifact "LV1 Monitor voor macOS — mockups". iPhone blijft voorlopig de
+  webversie (geen Apple Developer-account).
+- De app start de bridge zelf (Node in Contents/Resources) of verbindt met een bridge op het
+  netwerk; ⌘, voor instellingen. LV1_EXIT_WITH_PARENT laat de bridge stoppen als stdin sluit.
+- Bugfix bridge: een groepsbeweging direct na een fader ging uit van het oude niveau (de LV1
+  meldt pas later terug). Nu telt 2 s lang het zelf verstuurde niveau (Lv1Client.sendGain).
 
 ## Fase 2: PWA
 - Gekozen: Preact + Vite (2026-12-08). Bridge serveert web/dist.

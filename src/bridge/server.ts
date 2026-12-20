@@ -852,7 +852,7 @@ export class BridgeServer {
     let m = this.movers.get(aux);
     if (!m) {
       m = new GroupMover({
-        getGain: (ch) => this.pool.get(aux)?.state.channels.get(channelKey(ch))?.gain,
+        getGain: (ch) => this.pool.get(aux)?.sendGain(ch),
         setGain: (ch, db) => void this.pool.get(aux)?.setSendGain(ch, db),
         idleMs: this.opts.groupIdleMs,
       });

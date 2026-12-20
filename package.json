@@ -17,7 +17,9 @@
     "web:build": "vite build",
     "bridge": "node src/bridge/main.ts",
     "desktop:build": "node desktop/build.ts",
-    "desktop": "npm run web:build && npm run desktop:build && electron desktop/dist/main.mjs"
+    "desktop": "npm run web:build && npm run desktop:build && electron desktop/dist/main.mjs",
+    "mac": "bash macos/build.sh",
+    "mac:open": "bash macos/build.sh && open \"macos/build/LV1 Monitor.app\""
   },
   "dependencies": {
     "preact": "^10.29.8",

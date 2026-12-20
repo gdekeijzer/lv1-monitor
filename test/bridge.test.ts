@@ -194,6 +194,22 @@ test('virtuele groep: alle leden schuiven evenveel dB, met plafond', async (t) =
   assert.ok(Math.abs(last(2) - 10) < 1e-9);
 });
 
+test('groep direct na een fader: gaat uit van het net verstuurde niveau, niet het oude', async (t) => {
+  const { connect, fake } = await setup(t);
+  const a = await connect();
+  await subscribed(a, 0);
+  const members = [0, 1].map((index) => ({ type: 0, index }));
+  await a.request({ type: 'defineGroup', aux: 0, group: { id: 'drums', name: 'Drums', members } });
+  // SN T snel omlaag (zoals slepen), en meteen daarna de groep omhoog, zonder op de LV1 te wachten.
+  for (let v = -1; v >= -10; v--) a.send({ type: 'setSend', aux: 0, ch: { type: 0, index: 1 }, gain: v });
+  await a.request({ type: 'setGroup', aux: 0, id: 'drums', value: 3 });
+  await a.request({ type: 'endGroup', aux: 0, id: 'drums' });
+  await sleep(150);
+  const last = (i: number) => fake.sent('/Set/Aux/Send/Gain').filter((m) => m.args[1] === i).at(-1)!.args[3] as number;
+  assert.ok(Math.abs(last(1) - -7) < 1e-9, `SN T ${last(1)}, verwacht −7`);
+  assert.ok(Math.abs(last(0) - 2.8) < 1e-9, `KICK ${last(0)}, verwacht +2.8`);
+});
+
 test('fouten komen terug met req', async (t) => {
   const { connect } = await setup(t);
   const c = await connect();

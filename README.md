@@ -11,7 +11,28 @@ Drie onderdelen:
 Bridge en admin zitten samen in de **desktop-app**; de admin is ook in de browser te openen
 op `http://<bridge>:8080/admin`. De monitor-app staat op `http://<bridge>:8080/`.
 
-## Desktop-app (Bridge + Admin)
+## macOS-app (native)
+
+```bash
+npm run mac         # bouwt "macos/build/LV1 Monitor.app" (web-apps, bridge, Node.js erin)
+npm run mac:open    # bouwen en openen
+```
+
+SwiftUI-app met echte faders: links de groepen, in het midden de kanalen van de gekozen groep
+(of alle kanalen), rechts de mix-master. Slepen is relatief, ⌥ ingedrukt = fijn regelen,
+dubbelklik = 0 dB. Mix wisselen met de knoppen bovenin of ⌘1–⌘9, ⌘[ en ⌘].
+
+**Instellingen (⌘,)** → Bridge: kies "Op deze Mac" (start/stop de bridge, LV1-adres, poorten,
+pincode, naam, datamap; standaard `~/Library/Application Support/LV1 Monitor/data`) of
+"Op het netwerk" (bridges via Bonjour, of een adres). ⇧⌘B start/stopt de lokale bridge,
+⌥⌘L toont de log. Groepen maken, kleuren, EQ, shows en profielen gaan nog via de admin (⇧⌘A).
+
+Bouwen kan met alleen de Command Line Tools (geen Xcode). De app is ad-hoc ondertekend: hij
+draait op deze Mac; op een andere Mac de eerste keer openen met rechtsklik → Open. De bridge
+draait als Node-proces in de app en stopt mee als de app stopt (ook bij een crash).
+Alleen getest tegen de nep-LV1.
+
+## Desktop-app (Electron, Bridge + Admin)
 
 ```bash
 npm run desktop     # bouwt de web-apps en het Electron-hoofdproces, en start de app

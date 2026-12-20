@@ -57,6 +57,9 @@ export interface Lv1ClientEvents {
 
 type SendKind = 'gain' | 'on' | 'pan' | 'master' | 'mute' | 'eqf' | 'eqg';
 
+/** Zo lang geldt een zelf verstuurd niveau boven de (vertraagde) terugmelding van de LV1. */
+const SENT_GAIN_TRUST_MS = 2000;
+
 export class Lv1Client extends EventEmitter<Lv1ClientEvents> {
   readonly state = new MixState();
   private readonly opts: Required<Omit<Lv1ClientOptions, 'port' | 'discover'>> & Pick<Lv1ClientOptions, 'discover'>;
@@ -80,6 +83,11 @@ export class Lv1Client extends EventEmitter<Lv1ClientEvents> {
   private reconnectTimer?: NodeJS.Timeout;
   private scanAbort?: AbortController;
   private readonly throttle: KeyedThrottle<OscMessage>;
+  /**
+   * Laatst verstuurde send-niveaus. De LV1 meldt een nieuwe waarde pas later terug; wie
+   * intussen verder rekent (een groepsbeweging) moet van deze waarde uitgaan, niet van de oude.
+   */
+  private readonly sentGain = new Map<string, { db: number; at: number }>();
 
   constructor(options: Lv1ClientOptions) {
     super();
@@ -231,6 +239,7 @@ export class Lv1Client extends EventEmitter<Lv1ClientEvents> {
     for (const t of this.timers) clearTimeout(t);
     this.timers.clear();
     this.throttle.clear();
+    this.sentGain.clear();
     const s = this.sock;
     this.sock = undefined;
     s?.destroy();
@@ -336,6 +345,7 @@ export class Lv1Client extends EventEmitter<Lv1ClientEvents> {
   selectAux(auxIndex: number): void {
     this.auxIndex = auxIndex;
     this.throttle.clear();
+    this.sentGain.clear();
     if (this._status === 'ready' || this._status === 'syncing') {
       this.setStatus('syncing', `aux ${auxIndex}`);
       this.sendAuxSelect();
@@ -364,7 +374,20 @@ export class Lv1Client extends EventEmitter<Lv1ClientEvents> {
 
   /** Send-niveau in dB (−144 = −∞, max +10). Geeft false als er geen verbinding is. */
   setSendGain(ch: ChannelRef, db: number): boolean {
-    return this.canSend && this.queue('gain', channelKey(ch), build.setSendGain(ch, this.state.auxId!, db));
+    if (!this.canSend) return false;
+    this.sentGain.set(channelKey(ch), { db, at: Date.now() });
+    return this.queue('gain', channelKey(ch), build.setSendGain(ch, this.state.auxId!, db));
+  }
+
+  /**
+   * Huidig send-niveau zoals wij het zien: wat we zelf net verstuurd hebben (tot 2 s geleden),
+   * anders wat de LV1 laatst meldde.
+   */
+  sendGain(ch: ChannelRef): number | undefined {
+    const key = channelKey(ch);
+    const sent = this.sentGain.get(key);
+    if (sent && Date.now() - sent.at < SENT_GAIN_TRUST_MS) return sent.db;
+    return this.state.channels.get(key)?.gain;
   }
 
   setSendOn(ch: ChannelRef, on: boolean): boolean {

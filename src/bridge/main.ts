@@ -73,3 +73,8 @@ const stop = async (sig: string) => {
 };
 process.on('SIGINT', () => void stop('SIGINT'));
 process.on('SIGTERM', () => void stop('SIGTERM'));
+// Gestart door de macOS-app: stoppen zodra die wegvalt (stdin gaat dan dicht).
+if (process.env.LV1_EXIT_WITH_PARENT) {
+  process.stdin.on('end', () => void stop('app gesloten'));
+  process.stdin.resume();
+}
