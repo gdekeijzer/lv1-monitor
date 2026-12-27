@@ -24,15 +24,15 @@ export function useBridge(bridge: Bridge): AppState {
 
 /** Kleuren zoals op een console-scribble strip. */
 export const PALETTE: { name: string; color: string }[] = [
-  { name: 'Rood', color: '#e5484d' },
-  { name: 'Oranje', color: '#f76b15' },
-  { name: 'Geel', color: '#ffc53d' },
-  { name: 'Groen', color: '#46a758' },
-  { name: 'Cyaan', color: '#00a2c7' },
-  { name: 'Blauw', color: '#3e63dd' },
-  { name: 'Paars', color: '#8e4ec6' },
-  { name: 'Roze', color: '#d6409f' },
-  { name: 'Wit', color: '#d9dde3' },
+  { name: 'Red', color: '#e5484d' },
+  { name: 'Orange', color: '#f76b15' },
+  { name: 'Yellow', color: '#ffc53d' },
+  { name: 'Green', color: '#46a758' },
+  { name: 'Cyan', color: '#00a2c7' },
+  { name: 'Blue', color: '#3e63dd' },
+  { name: 'Purple', color: '#8e4ec6' },
+  { name: 'Pink', color: '#d6409f' },
+  { name: 'White', color: '#d9dde3' },
 ];
 
 /** Standaard per kanaaltype: ingang, LV1-groepsbus, FX-return. */
@@ -57,7 +57,7 @@ export function textOn(hex: string): string {
 
 export function Swatches({ value, onPick, allowReset }: { value?: string; onPick: (c: string | null) => void; allowReset?: boolean }) {
   return (
-    <div class="swatches" role="radiogroup" aria-label="Kleur">
+    <div class="swatches" role="radiogroup" aria-label="Color">
       {PALETTE.map((p) => (
         <button
           key={p.color}
@@ -71,7 +71,7 @@ export function Swatches({ value, onPick, allowReset }: { value?: string; onPick
         />
       ))}
       {allowReset && (
-        <button class={`swatch reset${!value ? ' on' : ''}`} title="Standaardkleur" aria-label="Standaardkleur" onClick={() => onPick(null)}>
+        <button class={`swatch reset${!value ? ' on' : ''}`} title="Default color" aria-label="Default color" onClick={() => onPick(null)}>
           ×
         </button>
       )}
@@ -116,7 +116,7 @@ export function Scribble({ name, color, sub, dim, selected, onClick, title, clas
 export function ConnLed({ s }: { s: AppState }) {
   const ok = s.conn === 'open' && s.console?.status === 'ready' && (s.aux === undefined || s.auxStatus === 'ready');
   const text =
-    s.conn !== 'open' ? 'Geen verbinding met de bridge' : s.console?.status !== 'ready' ? 'Bridge zoekt de LV1' : ok ? 'Verbonden' : 'Mix laden';
+    s.conn !== 'open' ? 'No connection to the bridge' : s.console?.status !== 'ready' ? 'Bridge is looking for the LV1' : ok ? 'Connected' : 'Loading mix';
   return (
     <span class={`led ${ok ? 'ok' : 'warn'}`} title={text} role="status" aria-label={text}>
       <span class="led-text">{ok ? 'LV1' : s.conn !== 'open' ? 'BRIDGE' : 'LV1'}</span>
@@ -126,7 +126,7 @@ export function ConnLed({ s }: { s: AppState }) {
 
 // ------------------------------------------------------------------- strips
 
-const TYPE_NAMES: Record<number, string> = { 0: 'Ingangen', 1: 'Groepen', 2: 'FX' };
+const TYPE_NAMES: Record<number, string> = { 0: 'Inputs', 1: 'Groups', 2: 'FX' };
 export const typeName = (t: number) => TYPE_NAMES[t] ?? `Type ${t}`;
 
 /** Mini-panweergave: een streepje dat links/rechts staat. */
@@ -189,7 +189,7 @@ export function ChannelStrips({ bridge, s, editColors, sections }: StripsProps) 
                       dim={!c.on}
                       selected={k === selKey}
                       onClick={() => setSelKey(k === selKey ? undefined : k)}
-                      title={editColors ? 'Pan en kleur' : 'Pan instellen'}
+                      title={editColors ? 'Pan and color' : 'Set pan'}
                     />
                   </div>
                 );
@@ -197,7 +197,7 @@ export function ChannelStrips({ bridge, s, editColors, sections }: StripsProps) 
             </div>
           </div>
         ))}
-        {shown.length === 0 && <div class="empty">Alle kanalen staan uit in deze mix.</div>}
+        {shown.length === 0 && <div class="empty">All channels are off in this mix.</div>}
       </div>
       {sel && (
         <div class="strip-panel">
@@ -213,17 +213,17 @@ export function ChannelStrips({ bridge, s, editColors, sections }: StripsProps) 
           />
           {editColors && (
             <div class="strip-panel-colors">
-              <span class="slider-label">Kleur</span>
+              <span class="slider-label">Color</span>
               <Swatches value={s.channelColors[chKey(sel)]} allowReset onPick={(c) => bridge.setChannelColor(sel, c)} />
             </div>
           )}
-          <button class="close" onClick={() => setSelKey(undefined)} aria-label="Sluiten">
+          <button class="close" onClick={() => setSelKey(undefined)} aria-label="Close">
             ×
           </button>
         </div>
       )}
       <label class="show-all">
-        <input type="checkbox" checked={all} onChange={(e) => setAll((e.target as HTMLInputElement).checked)} /> ook kanalen die uit staan
+        <input type="checkbox" checked={all} onChange={(e) => setAll((e.target as HTMLInputElement).checked)} /> also show channels that are off
       </label>
     </div>
   );
@@ -245,10 +245,10 @@ export function GroupView({ bridge, s, g }: { bridge: Bridge; s: AppState; g: Gr
           <li key={chKey(c)} class={c.on ? '' : 'off'}>
             <Scribble name={c.name} color={channelColor(s, c)} dim={!c.on} class="mini" />
             <Meter value={c.on ? c.gain : -144} color={channelColor(s, c)} />
-            <span class="m-db">{c.on ? fmtDb(c.gain) : 'uit'}</span>
+            <span class="m-db">{c.on ? fmtDb(c.gain) : 'off'}</span>
           </li>
         ))}
-        {members.length === 0 && <li class="empty">Deze groep heeft nog geen kanalen.</li>}
+        {members.length === 0 && <li class="empty">This group has no channels yet.</li>}
       </ul>
     </div>
   );
@@ -278,7 +278,7 @@ export function EqView({ bridge, s }: { bridge: Bridge; s: AppState }) {
           <div key={band} class={`eq-band${b.on === false ? ' off' : ''}`}>
             <div class="eq-title">
               Band {band}
-              {b.on === false && <span class="eq-off"> · staat uit op de console</span>}
+              {b.on === false && <span class="eq-off"> · off on the console</span>}
             </div>
             <Slider
               label="Gain"
@@ -313,8 +313,8 @@ export function Toasts({ s }: { s: AppState }) {
 
 export function ago(t: number): string {
   const min = Math.round((Date.now() - t) / 60000);
-  if (min < 1) return 'zojuist';
-  if (min < 60) return `${min} min geleden`;
+  if (min < 1) return 'just now';
+  if (min < 60) return `${min} min ago`;
   const h = Math.round(min / 60);
-  return h < 48 ? `${h} uur geleden` : `${Math.round(h / 24)} dagen geleden`;
+  return h < 48 ? `${h} h ago` : `${Math.round(h / 24)} days ago`;
 }

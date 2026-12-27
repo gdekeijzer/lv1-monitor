@@ -41,11 +41,11 @@ function Monitor() {
             class="mix-head"
             onClick={locked ? undefined : () => bridge.selectAux(undefined)}
             disabled={locked}
-            title={locked ? 'Vastgezet op deze telefoon; de engineer kan wisselen' : 'Andere mix kiezen'}
+            title={locked ? 'Locked to this phone; the engineer can change it' : 'Choose another mix'}
           >
             <span class="mix-bar" style={{ background: color }} aria-hidden="true" />
             <span class="mix-meta">
-              <span class="mix-sub">MIX {s.aux + 1}{locked ? ' · JOUW MIX' : ''}</span>
+              <span class="mix-sub">MIX {s.aux + 1}{locked ? ' · YOUR MIX' : ''}</span>
               <span class="mix-name">{aux?.name ?? `Aux ${s.aux + 1}`}</span>
             </span>
             {!locked && <span class="chev">▾</span>}
@@ -56,7 +56,7 @@ function Monitor() {
         <span class="spacer" />
         {s.aux !== undefined && <WakeKey />}
         {s.aux !== undefined && s.device && (
-          <button class={`icon-key${openRequest ? ' lit' : ''}`} onClick={() => setAsking(true)} aria-label="Verzoek aan de engineer" title="Verzoek aan de engineer">
+          <button class={`icon-key${openRequest ? ' lit' : ''}`} onClick={() => setAsking(true)} aria-label="Request to engineer" title="Request to engineer">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M4 5h16v11H9l-5 4z" />
             </svg>
@@ -67,8 +67,8 @@ function Monitor() {
             class="icon-key"
             onClick={() => bridge.undo()}
             disabled={padLock || s.undo.count === 0}
-            aria-label={s.undo.label ? `Ongedaan maken: ${s.undo.label}` : 'Ongedaan maken'}
-            title={s.undo.label ? `Ongedaan maken: ${s.undo.label}` : 'Niets om ongedaan te maken'}
+            aria-label={s.undo.label ? `Undo: ${s.undo.label}` : 'Undo'}
+            title={s.undo.label ? `Undo: ${s.undo.label}` : 'Nothing to undo'}
           >
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M9 14 4 9l5-5" />
@@ -77,8 +77,8 @@ function Monitor() {
           </button>
         )}
         {location.protocol === 'http:' && s.httpsPort && (
-          <a class="link-key" href="/setup" title="Als app op je beginscherm zetten">
-            Installeren
+          <a class="link-key" href="/setup" title="Add to your home screen as an app">
+            Install
           </a>
         )}
         <ConnLed s={s} />
@@ -87,7 +87,7 @@ function Monitor() {
       {s.aux === undefined ? (
         <AuxPicker s={s} />
       ) : s.auxStatus !== 'ready' && s.channels.length === 0 ? (
-        <div class="empty">Verbinden met de mix…</div>
+        <div class="empty">Connecting to the mix…</div>
       ) : (
         <Musician s={s} locked={padLock} setLocked={setPadLock} />
       )}
@@ -100,14 +100,14 @@ function AuxPicker({ s }: { s: AppState }) {
   const auxes = s.console?.auxes ?? [];
   return (
     <main class="picker">
-      <h1>Welke mix is van jou?</h1>
+      <h1>Which mix is yours?</h1>
       {s.pinRequired && s.role !== 'engineer' && (
-        <p class="hint">Je keuze wordt op deze telefoon vastgezet. Daarna kan alleen de engineer wisselen.</p>
+        <p class="hint">Your choice is locked to this phone. After that only the engineer can change it.</p>
       )}
-      {auxes.length === 0 && <div class="empty">{s.conn === 'open' ? 'Wachten op de LV1…' : 'Verbinden met de bridge…'}</div>}
+      {auxes.length === 0 && <div class="empty">{s.conn === 'open' ? 'Waiting for the LV1…' : 'Connecting to the bridge…'}</div>}
       {location.protocol === 'http:' && s.httpsPort && (
         <p class="hint install">
-          Als app op je beginscherm zetten? <a href="/setup">Zo werkt het</a> (eenmalig een certificaat installeren).
+          Want this as an app on your home screen? <a href="/setup">Here's how</a> (install a certificate once).
         </p>
       )}
       <div class="grid">
@@ -148,7 +148,7 @@ function Musician({ s, locked, setLocked }: { s: AppState; locked: boolean; setL
               <path d="M6 11h12v10H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3" />
             </svg>
             <span>
-              <b>Vergrendeld</b> · houd SLOT 1 s vast om te ontgrendelen
+              <b>Locked</b> · hold LOCK for 1 s to unlock
             </span>
           </div>
         )}
@@ -167,8 +167,8 @@ function Musician({ s, locked, setLocked }: { s: AppState; locked: boolean; setL
 }
 
 const TABS: { id: Tab; label: string; icon: string }[] = [
-  { id: 'groups', label: 'Groepen', icon: 'M6 3v18M12 3v18M18 3v18M4 15h4M10 8h4M16 12h4' },
-  { id: 'channels', label: 'Kanalen', icon: 'M4 6h16M4 12h16M4 18h16' },
+  { id: 'groups', label: 'Groups', icon: 'M6 3v18M12 3v18M18 3v18M4 15h4M10 8h4M16 12h4' },
+  { id: 'channels', label: 'Channels', icon: 'M4 6h16M4 12h16M4 18h16' },
   { id: 'eq', label: 'EQ', icon: 'M2 14c3 0 3-6 6-6s3 9 6 9 3-6 6-6 2 2 2 2' },
 ];
 
@@ -185,7 +185,7 @@ function TabBar({ tab, onTab, locked, setLocked }: { tab: Tab; onTab: (t: Tab) =
     setHolding(false);
   };
   return (
-    <nav class="tabbar" aria-label="Weergave">
+    <nav class="tabbar" aria-label="View">
       {TABS.map((t) => (
         <button key={t.id} class={`mtab${t.id === tab ? ' on' : ''}`} aria-current={t.id === tab ? 'page' : undefined} onClick={() => onTab(t.id)}>
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -197,7 +197,7 @@ function TabBar({ tab, onTab, locked, setLocked }: { tab: Tab; onTab: (t: Tab) =
       <button
         class={`mtab lock-tab${locked ? ' on locked' : ''}${holding ? ' holding' : ''}`}
         aria-pressed={locked}
-        aria-label={locked ? 'Vergrendeld; houd 1 seconde vast om te ontgrendelen' : 'Vergrendelen'}
+        aria-label={locked ? 'Locked; hold for 1 second to unlock' : 'Lock'}
         onClick={() => !locked && setLocked(true)}
         onPointerDown={() => {
           if (!locked) return;
@@ -212,13 +212,13 @@ function TabBar({ tab, onTab, locked, setLocked }: { tab: Tab; onTab: (t: Tab) =
         onPointerCancel={cancel}
         onKeyDown={(e) => {
           // Toetsenbord: Enter/spatie 1 s vasthouden kan niet goed; dubbel bevestigen.
-          if (locked && (e.key === 'Enter' || e.key === ' ') && confirm('Ontgrendelen?')) setLocked(false);
+          if (locked && (e.key === 'Enter' || e.key === ' ') && confirm('Unlock?')) setLocked(false);
         }}
       >
         <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d={locked ? LOCK_ICON : UNLOCK_ICON} />
         </svg>
-        <span>Slot</span>
+        <span>Lock</span>
       </button>
     </nav>
   );
@@ -231,7 +231,7 @@ function GroupsView({ s, open, locked }: { s: AppState; open: (id: string) => vo
   const me = s.device?.pinned ? s.channels.find((c) => chKey(c) === chKey(s.device!.pinned!)) : undefined;
   return (
     <div class="strip-view">
-      {s.groups.length > 0 && <p class="view-hint">Tik op een groepsnaam voor de losse kanalen</p>}
+      {s.groups.length > 0 && <p class="view-hint">Tap a group name for its channels</p>}
       <div class="groups-row">
         <div class="strip-scroll">
           {me && (
@@ -244,7 +244,7 @@ function GroupsView({ s, open, locked }: { s: AppState; open: (id: string) => vo
             <Strip
               key={g.id}
               kind="group"
-              tag={g.members.length === 1 ? '1 KANAAL' : `${g.members.length} KANALEN`}
+              tag={g.members.length === 1 ? '1 CH' : `${g.members.length} CH`}
               name={g.name}
               color={g.color ?? GROUP_COLOR}
               value={g.position}
@@ -252,15 +252,15 @@ function GroupsView({ s, open, locked }: { s: AppState; open: (id: string) => vo
               compact={compact}
               disabled={locked}
               onName={() => open(g.id)}
-              nameTitle="kanalen tonen"
+              nameTitle="show channels"
               onChange={(db, final) => bridge.setGroup(g.id, db, final)}
               button={groupOnKey(g)}
-              button2={{ label: '', tone: 'open', title: `Kanalen van ${g.name}`, onPress: () => open(g.id) }}
+              button2={{ label: '', tone: 'open', title: `Channels in ${g.name}`, onPress: () => open(g.id) }}
             />
           ))}
           {s.groups.length === 0 && (
             <div class="empty">
-              Deze mix heeft nog geen groepen. De engineer maakt ze; tot die tijd regel je per kanaal onder <b>Kanalen</b>.
+              This mix has no groups yet. The engineer creates them; until then, adjust each channel under <b>Channels</b>.
             </div>
           )}
         </div>
@@ -280,7 +280,7 @@ function groupOnKey(g: GroupState) {
     label: 'ON',
     tone: 'on' as const,
     lit: !g.off,
-    title: g.off ? `${g.name} weer aan` : `Hele groep ${g.name} uit`,
+    title: g.off ? `Turn ${g.name} back on` : `Turn the whole ${g.name} group off`,
     onPress: () => bridge.setGroupOn(g.id, !!g.off),
   };
 }
@@ -310,7 +310,7 @@ function ChannelStrip({ s, c, compact, picked, onPick, locked, me }: { s: AppSta
   return (
     <Strip
       kind={me ? 'me' : 'channel'}
-      tag={me ? `IK · ${chTag(c)}` : chTag(c)}
+      tag={me ? `ME · ${chTag(c)}` : chTag(c)}
       name={c.name}
       color={color}
       stripe={homeColor(s, c)}
@@ -320,9 +320,9 @@ function ChannelStrip({ s, c, compact, picked, onPick, locked, me }: { s: AppSta
       compact={compact}
       disabled={locked}
       onName={locked ? undefined : onPick}
-      nameTitle="fijn regelen en pan"
+      nameTitle="fine adjust and pan"
       onChange={(db, final) => bridge.setGain(c, db, final)}
-      button={{ label: 'ON', tone: 'on', lit: c.on, title: c.on ? 'Kanaal uit' : 'Kanaal aan', onPress: () => bridge.setOn(c, !c.on) }}
+      button={{ label: 'ON', tone: 'on', lit: c.on, title: c.on ? 'Channel off' : 'Channel on', onPress: () => bridge.setOn(c, !c.on) }}
     />
   );
 }
@@ -350,7 +350,7 @@ function FineSheet({ s, k, onClose }: { s: AppState; k: string | undefined; onCl
   const isMe = !!s.device?.pinned && chKey(s.device.pinned) === chKey(c);
   return (
     <div class="sheet-backdrop" onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <section class="sheet" role="dialog" aria-label={`${c.name} fijn regelen`}>
+      <section class="sheet" role="dialog" aria-label={`Fine adjust ${c.name}`}>
         <span class="sheet-grip" aria-hidden="true" />
         <div class="sheet-head">
           <span class="scribble sheet-chip" style={{ '--scribble': color, '--scribble-text': textOn(color) }}>
@@ -361,13 +361,13 @@ function FineSheet({ s, k, onClose }: { s: AppState; k: string | undefined; onCl
             <b>{c.name}</b>
             <span>{home ? `in ${home.name} · ` : ''}mix {auxName}</span>
           </span>
-          <button class="sheet-close" onClick={onClose} aria-label="Sluiten">
+          <button class="sheet-close" onClick={onClose} aria-label="Close">
             ×
           </button>
         </div>
         <div class="sheet-row">
           <div class="sheet-lcd" aria-live="polite">
-            {c.on ? fmtDb(c.gain) : 'uit'}
+            {c.on ? fmtDb(c.gain) : 'off'}
             {c.on && <small>dB</small>}
           </div>
           <button class={`key on-key sheet-on${c.on ? ' lit' : ''}`} aria-pressed={c.on} onClick={() => bridge.setOn(c, !c.on)}>
@@ -376,24 +376,24 @@ function FineSheet({ s, k, onClose }: { s: AppState; k: string | undefined; onCl
         </div>
         <div class="sheet-steps">
           {[-1, -0.5, 0.5, 1].map((d) => (
-            <button key={d} class="key sheet-step" onClick={() => step(d)} aria-label={`${d > 0 ? 'plus' : 'min'} ${Math.abs(d)} dB`}>
+            <button key={d} class="key sheet-step" onClick={() => step(d)} aria-label={`${d > 0 ? 'plus' : 'minus'} ${Math.abs(d)} dB`}>
               {d > 0 ? '+' : '−'}
-              {String(Math.abs(d)).replace('.', ',')}
+              {Math.abs(d)}
             </button>
           ))}
         </div>
         <Slider label="Pan" value={c.pan} min={-45} max={45} reset={0} centered format={fmtPan} onChange={(v, final) => bridge.setPan(c, Math.round(v * 10) / 10, final)} />
         {s.device && (
           <button class={`key sheet-me${isMe ? ' lit' : ''}`} aria-pressed={isMe} onClick={() => bridge.pinChannel(isMe ? null : c)}>
-            {isMe ? 'Dit is mijn kanaal (IK) · loslaten' : 'Dit is mijn kanaal (IK)'}
+            {isMe ? 'This is my channel (ME) · release' : 'This is my channel (ME)'}
           </button>
         )}
         <div class="sheet-actions">
           <button class="key sheet-act" disabled={before === undefined || Math.abs(before - c.gain) < 0.05} onClick={() => before !== undefined && bridge.setGain(c, before, true)}>
-            Terug naar {before === undefined ? '–' : fmtDb(before)}
+            Back to {before === undefined ? '–' : fmtDb(before)}
           </button>
           <button class="key sheet-act" disabled={Math.abs(c.gain) < 0.05} onClick={() => bridge.setGain(c, 0, true)}>
-            Zet op 0 dB
+            Set to 0 dB
           </button>
         </div>
       </section>
@@ -415,21 +415,21 @@ function GroupStrips({ s, g, onBack, locked }: { s: AppState; g: GroupState; onB
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true">
             <path d="M15 5 8 12l7 7" />
           </svg>
-          Groepen
+          Groups
         </button>
         <span class="view-title">
           <span class="view-swatch" style={{ background: color }} />
           {g.name}
         </span>
-        <span class="view-sub">{members.length === 1 ? '1 kanaal' : `${members.length} kanalen`}</span>
+        <span class="view-sub">{members.length === 1 ? '1 channel' : `${members.length} channels`}</span>
       </div>
       <div class="strip-scroll">
-        <Strip kind="group" tag="GROEP" name={g.name} color={color} value={g.position} off={g.off} compact={compact} selected disabled={locked} onChange={(db, final) => bridge.setGroup(g.id, db, final)} button={groupOnKey(g)} />
+        <Strip kind="group" tag="GROUP" name={g.name} color={color} value={g.position} off={g.off} compact={compact} selected disabled={locked} onChange={(db, final) => bridge.setGroup(g.id, db, final)} button={groupOnKey(g)} />
         <span class="strip-divider" aria-hidden="true" />
         {members.map((c) => (
           <ChannelStrip key={chKey(c)} s={s} c={c} compact={compact} locked={locked} picked={pick === chKey(c)} onPick={() => setPick(pick === chKey(c) ? undefined : chKey(c))} />
         ))}
-        {members.length === 0 && <div class="empty">Deze groep heeft nog geen kanalen.</div>}
+        {members.length === 0 && <div class="empty">This group has no channels yet.</div>}
       </div>
       <FineSheet s={s} k={pick} onClose={() => setPick(undefined)} />
     </div>
@@ -462,16 +462,16 @@ function AllStrips({ s, locked }: { s: AppState; locked: boolean }) {
     <div class="strip-view">
       <div class="view-head">
         <span class="view-title">
-          Kanalen <span class="view-sub">{shown.length} van {s.channels.length}</span>
+          Channels <span class="view-sub">{shown.length} of {s.channels.length}</span>
         </span>
-        <button class={`toggle-chip${onlyOn ? ' on' : ''}`} aria-pressed={onlyOn} onClick={() => setOnlyOn(!onlyOn)} title="Kanalen die uit staan verbergen">
+        <button class={`toggle-chip${onlyOn ? ' on' : ''}`} aria-pressed={onlyOn} onClick={() => setOnlyOn(!onlyOn)} title="Hide channels that are off">
           <span class="chip-led" aria-hidden="true" />
-          Alleen ON
+          Only ON
         </button>
       </div>
       {s.groups.length > 0 && (
-        <div class="chips" role="group" aria-label="Filter op groep">
-          {[{ id: 'all', name: 'Alle', color: '#e7e9ee' }, ...s.groups.map((x) => ({ id: x.id, name: x.name, color: x.color ?? GROUP_COLOR })), { id: 'loose', name: 'Los', color: '#6b6e74' }].map((c) => (
+        <div class="chips" role="group" aria-label="Filter by group">
+          {[{ id: 'all', name: 'All', color: '#e7e9ee' }, ...s.groups.map((x) => ({ id: x.id, name: x.name, color: x.color ?? GROUP_COLOR })), { id: 'loose', name: 'Ungrouped', color: '#6b6e74' }].map((c) => (
             <button key={c.id} class={`chip${filter === c.id ? ' on' : ''}`} aria-pressed={filter === c.id} onClick={() => setFilter(c.id)}>
               <span class="chip-dot" style={{ background: c.color }} />
               {c.name}
@@ -485,17 +485,17 @@ function AllStrips({ s, locked }: { s: AppState; locked: boolean }) {
         ))}
         {shown.length === 0 && (
           <div class="empty">
-            {base.length === 0 ? 'Geen kanalen in deze keuze.' : hidden === 1 ? 'Dit kanaal staat uit.' : `Alle ${hidden} kanalen hier staan uit.`}
+            {base.length === 0 ? 'No channels in this selection.' : hidden === 1 ? 'This channel is off.' : `All ${hidden} channels here are off.`}
             {hidden > 0 && (
               <button class="link" onClick={() => setOnlyOn(false)}>
-                Toon ze
+                Show them
               </button>
             )}
           </div>
         )}
       </div>
       <FineSheet s={s} k={pick} onClose={() => setPick(undefined)} />
-      {onlyOn && hidden > 0 && <p class="view-hint bottom">{hidden === 1 ? '1 kanaal staat uit en is verborgen' : `${hidden} kanalen staan uit en zijn verborgen`}</p>}
+      {onlyOn && hidden > 0 && <p class="view-hint bottom">{hidden === 1 ? '1 channel is off and hidden' : `${hidden} channels are off and hidden`}</p>}
     </div>
   );
 }
@@ -515,12 +515,12 @@ function MasterStrip({ s, locked }: { s: AppState; locked: boolean }) {
       disabled={locked}
       onChange={(db, final) => bridge.setMaster(db, final)}
       button={{ label: 'MUTE', tone: 'mute', lit: !!s.master.muted, onPress: () => bridge.setMute(!s.master.muted) }}
-      button2={{ label: 'DIM', tone: 'dim', lit: s.dim, title: s.dim ? 'DIM uit: terug naar het oude niveau' : 'DIM: 20 dB zachter', onPress: () => bridge.setDim(!s.dim) }}
+      button2={{ label: 'DIM', tone: 'dim', lit: s.dim, title: s.dim ? 'DIM off: back to the previous level' : 'DIM: 20 dB quieter', onPress: () => bridge.setDim(!s.dim) }}
     />
   );
 }
 
-const REQUEST_PRESETS = ['Meer mij', 'Minder mij', 'Graag even langskomen', 'Het rondzingt', 'Alles te hard', 'Ik hoor niets'];
+const REQUEST_PRESETS = ['More me', 'Less me', 'Please come over', 'Feedback!', 'Everything too loud', 'I hear nothing'];
 
 /** Verzoek aan de engineer: snelle keuzes of een eigen tekst. De engineer ziet het in de admin. */
 function RequestSheet({ s, onClose }: { s: AppState; onClose: () => void }) {
@@ -539,20 +539,20 @@ function RequestSheet({ s, onClose }: { s: AppState; onClose: () => void }) {
   }, []);
   return (
     <div class="sheet-backdrop" onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <section class="sheet" role="dialog" aria-label="Verzoek aan de engineer">
+      <section class="sheet" role="dialog" aria-label="Request to engineer">
         <span class="sheet-grip" aria-hidden="true" />
         <div class="sheet-head">
           <span class="sheet-title">
-            <b>Verzoek aan de engineer</b>
-            <span>Komt binnen in de admin, met je naam en mix</span>
+            <b>Request to engineer</b>
+            <span>The engineer sees it with your name and mix</span>
           </span>
-          <button class="sheet-close" onClick={onClose} aria-label="Sluiten">
+          <button class="sheet-close" onClick={onClose} aria-label="Close">
             ×
           </button>
         </div>
         {mine && (
           <p class={`request-status${mine.seen ? ' seen' : ''}`} role="status">
-            {mine.seen ? 'Gezien door de engineer: ' : 'Verstuurd, nog niet gezien: '}
+            {mine.seen ? 'Seen by the engineer: ' : 'Sent, not seen yet: '}
             <b>{mine.text}</b>
           </p>
         )}
@@ -573,13 +573,13 @@ function RequestSheet({ s, onClose }: { s: AppState; onClose: () => void }) {
           <input
             type="text"
             maxLength={80}
-            placeholder="Eigen tekst, bijv. meer gitaar"
+            placeholder="Your own text, e.g. more guitar"
             value={text}
             onInput={(e) => setText((e.target as HTMLInputElement).value)}
-            aria-label="Eigen verzoek"
+            aria-label="Your own request"
           />
           <button class="key sheet-act" type="submit" disabled={!text.trim()}>
-            Stuur
+            Send
           </button>
         </form>
       </section>
@@ -622,7 +622,7 @@ function WakeKey() {
   }, [want]);
   const toggle = () => {
     if (!isSecureContext || !supported) {
-      setMsg(isSecureContext ? 'Deze browser kan het scherm niet aan houden.' : 'Scherm aan werkt alleen via de beveiligde verbinding (https). Zie /setup.');
+      setMsg(isSecureContext ? "This browser can't keep the screen on." : 'Keeping the screen on only works over the secure connection (https). See /setup.');
       setTimeout(() => setMsg(undefined), 5000);
       return;
     }
@@ -631,7 +631,7 @@ function WakeKey() {
   };
   return (
     <>
-      <button class={`icon-key${want && held ? ' lit' : ''}`} onClick={toggle} aria-pressed={want} aria-label="Scherm aan houden" title={want ? 'Scherm blijft aan (tik om uit te zetten)' : 'Scherm aan houden tijdens de show'}>
+      <button class={`icon-key${want && held ? ' lit' : ''}`} onClick={toggle} aria-pressed={want} aria-label="Keep screen on" title={want ? 'Screen stays on (tap to turn off)' : 'Keep the screen on during the show'}>
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
           <circle cx="12" cy="12" r="4" />
           <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
@@ -639,7 +639,7 @@ function WakeKey() {
       </button>
       {msg && (
         <div class="toast-float" role="status">
-          {msg} {!isSecureContext && <a href="/setup">Uitleg</a>}
+          {msg} {!isSecureContext && <a href="/setup">Help</a>}
         </div>
       )}
     </>

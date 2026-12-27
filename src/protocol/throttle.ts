@@ -11,7 +11,7 @@ export class KeyedThrottle<T> {
   private readonly now: () => number;
 
   constructor(rateHz: number, send: (key: string, value: T) => void, now: () => number = () => performance.now()) {
-    if (!(rateHz > 0)) throw new RangeError('rateHz moet > 0 zijn');
+    if (!(rateHz > 0)) throw new RangeError('rateHz must be > 0');
     this.send = send;
     this.now = now;
     this.intervalMs = 1000 / rateHz;

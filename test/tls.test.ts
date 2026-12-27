@@ -85,7 +85,7 @@ test('TLS: bridge serveert HTTPS, wss en de installatiepagina', { skip: !hasOpen
   await assert.rejects(get('/health', {}), /self[- ]signed|unable to get local issuer|certificate/i);
 
   const setup = await get('/setup');
-  assert.match(setup.body, /Je bekijkt deze pagina al via HTTPS/);
+  assert.match(setup.body, /already viewing this page over HTTPS/);
   const plain = await fetch(`http://127.0.0.1:${port}/setup`).then((r) => r.text());
   assert.ok(plain.includes(`https://127.0.0.1:${hp}/`));
   const der = Buffer.from(await fetch(`http://127.0.0.1:${port}/lv1-monitor-ca.crt`).then((r) => r.bytes()));

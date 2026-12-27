@@ -1,7 +1,7 @@
 {
   "name": "LV1 Monitor",
   "short_name": "Monitor",
-  "description": "Eigen monitormix voor de Waves LV1",
+  "description": "Your own monitor mix for the Waves LV1",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

@@ -47,7 +47,7 @@ function encodeName(name: string): Buffer {
   const parts = name.replace(/\.$/, '').split('.');
   const bufs = parts.map((p) => {
     const b = Buffer.from(p, 'utf8');
-    if (b.length > 63) throw new RangeError(`label te lang: ${p}`);
+    if (b.length > 63) throw new RangeError(`label too long: ${p}`);
     return Buffer.concat([Buffer.from([b.length]), b]);
   });
   return Buffer.concat([...bufs, Buffer.from([0])]);
@@ -59,7 +59,7 @@ function decodeName(msg: Buffer, offset: number): { name: string; end: number } 
   let end = -1;
   for (let jumps = 0; jumps < 32; jumps++) {
     const len = msg[pos];
-    if (len === undefined) throw new RangeError('naam loopt buiten het bericht');
+    if (len === undefined) throw new RangeError('name runs past the end of the message');
     if (len === 0) {
       if (end < 0) end = pos + 1;
       return { name: labels.join('.'), end };
@@ -72,7 +72,7 @@ function decodeName(msg: Buffer, offset: number): { name: string; end: number } 
     labels.push(msg.toString('utf8', pos + 1, pos + 1 + len));
     pos += 1 + len;
   }
-  throw new RangeError('te veel verwijzingen in naam');
+  throw new RangeError('too many pointers in name');
 }
 
 function encodePacket(p: { id?: number; response: boolean; questions?: Question[]; answers?: Record[]; additionals?: Record[] }): Buffer {
@@ -104,7 +104,7 @@ function encodePacket(p: { id?: number; response: boolean; questions?: Question[
 }
 
 function decodePacket(msg: Buffer): Packet {
-  if (msg.length < 12) throw new RangeError('te kort');
+  if (msg.length < 12) throw new RangeError('too short');
   const id = msg.readUInt16BE(0);
   const flags = msg.readUInt16BE(2);
   const qd = msg.readUInt16BE(4);

@@ -57,38 +57,38 @@ struct ShowsView: View {
     let c = model.client
     let active = c.shows.first { $0.id == c.activeShow }
     AdminPage {
-      Card(title: "Shows", subtitle: "Een show bewaart de groepen van alle mixen en welke telefoon bij welke mix hoort. Laden raakt de console niet: de mix zelf komt uit de LV1-scene.") {
+      Card(title: "Shows", subtitle: "A show stores the groups of all mixes and which phone belongs to which mix. Loading does not touch the console: the mix itself comes from the LV1 scene.") {
         if let active {
           HStack(spacing: 10) {
             LED(color: c.showDirty ? Theme.amber : Theme.green)
-            Text("Actief: \(active.name)").fontWeight(.semibold)
-            if c.showDirty { Text("gewijzigd").font(.caption).foregroundColor(Theme.amber) }
+            Text("Active: \(active.name)").fontWeight(.semibold)
+            if c.showDirty { Text("changed").font(.caption).foregroundColor(Theme.amber) }
             Spacer()
-            Button("Bewaar wijzigingen") { c.saveShow(id: active.id) }.disabled(!c.showDirty)
+            Button("Save changes") { c.saveShow(id: active.id) }.disabled(!c.showDirty)
           }
         }
         HStack {
-          TextField("Naam van een nieuwe show", text: $box.text).textFieldStyle(.roundedBorder).frame(maxWidth: 320)
+          TextField("Name of a new show", text: $box.text).textFieldStyle(.roundedBorder).frame(maxWidth: 320)
             .onSubmit(save)
-          Button("Bewaar als nieuwe show", action: save).disabled(box.text.trimmingCharacters(in: .whitespaces).isEmpty)
+          Button("Save as new show", action: save).disabled(box.text.trimmingCharacters(in: .whitespaces).isEmpty)
         }
       }
       if c.shows.isEmpty {
-        Text("Nog geen shows.").foregroundColor(Theme.dim)
+        Text("No shows yet.").foregroundColor(Theme.dim)
       }
       ForEach(c.shows) { s in
         Row {
           Image(systemName: s.id == c.activeShow ? "checkmark.circle.fill" : "circle").foregroundColor(s.id == c.activeShow ? Theme.green : Theme.faint)
           VStack(alignment: .leading, spacing: 2) {
             Text(s.name).fontWeight(.semibold)
-            Text("\(s.groups) groepen · \(s.devices) telefoons · \(ago(s.updated))").font(.caption).foregroundColor(Theme.dim)
+            Text("\(s.groups) \(s.groups == 1 ? "group" : "groups") · \(s.devices) \(s.devices == 1 ? "phone" : "phones") · \(ago(s.updated))").font(.caption).foregroundColor(Theme.dim)
           }
           Spacer()
-          Button(s.id == c.activeShow ? "Opnieuw laden" : "Laden") { load(s) }
-          Button { if confirm("Show \"\(s.name)\" verwijderen?", ok: "Verwijder", destructive: true) { c.deleteShow(s.id) } } label: {
+          Button(s.id == c.activeShow ? "Reload" : "Load") { load(s) }
+          Button { if confirm("Delete show \"\(s.name)\"?", ok: "Delete", destructive: true) { c.deleteShow(s.id) } } label: {
             Image(systemName: "trash")
           }
-          .help("Verwijderen")
+          .help("Delete")
         }
       }
     }
@@ -102,8 +102,8 @@ struct ShowsView: View {
   }
 
   private func load(_ s: ShowInfo) {
-    let lost = model.client.showDirty ? "\n\nWijzigingen die je nog niet bewaarde gaan verloren." : ""
-    if confirm("Show \"\(s.name)\" laden?", "Groepen en telefoonkoppelingen worden vervangen; de console zelf verandert niet.\(lost)", ok: "Laad") {
+    let lost = model.client.showDirty ? "\n\nUnsaved changes will be lost." : ""
+    if confirm("Load show \"\(s.name)\"?", "Groups and phone assignments will be replaced; the console itself does not change.\(lost)", ok: "Load") {
       model.client.loadShow(s.id)
     }
   }
@@ -117,38 +117,38 @@ struct ProfilesView: View {
 
   var body: some View {
     let c = model.client
-    let here = model.currentAux?.name ?? "deze mix"
+    let here = model.currentAux?.name ?? "this mix"
     AdminPage {
-      Card(title: "Profielen", subtitle: "Een profiel bewaart de groepen en de mixstand (niveaus, aan/uit, pan, master, EQ) van één mix. Zet je het op een mix, dan gaan de verschillen naar de console.") {
+      Card(title: "Profiles", subtitle: "A profile stores the groups and the mix settings (levels, on/off, pan, master, EQ) of one mix. When you apply it to a mix, the differences are sent to the console.") {
         HStack {
-          TextField("Naam, bijv. \"Bas – Anna\"", text: $box.text).textFieldStyle(.roundedBorder).frame(maxWidth: 320)
+          TextField("Name, e.g. \"Bass – Anna\"", text: $box.text).textFieldStyle(.roundedBorder).frame(maxWidth: 320)
             .onSubmit(save)
-          Button("Bewaar \(here) als profiel", action: save).disabled(box.text.trimmingCharacters(in: .whitespaces).isEmpty)
+          Button("Save \(here) as profile", action: save).disabled(box.text.trimmingCharacters(in: .whitespaces).isEmpty)
         }
       }
       if c.profiles.isEmpty {
-        Text("Nog geen profielen.").foregroundColor(Theme.dim)
+        Text("No profiles yet.").foregroundColor(Theme.dim)
       }
       ForEach(c.profiles) { p in
         Row {
           VStack(alignment: .leading, spacing: 2) {
             Text(p.name).fontWeight(.semibold)
-            Text("van \(auxName(p.fromAux)) · \(p.groups) groepen · \(p.channelsOn) kanalen aan · \(ago(p.updated))")
+            Text("from \(auxName(p.fromAux)) · \(p.groups) \(p.groups == 1 ? "group" : "groups") · \(p.channelsOn) channels on · \(ago(p.updated))")
               .font(.caption).foregroundColor(Theme.dim)
           }
           Spacer()
-          Button("Zet op \(here)") {
-            if confirm("Profiel \"\(p.name)\" op \(here) zetten?",
-                       "De groepen van \(here) worden vervangen en niveaus, aan/uit, pan, master en EQ worden op de console gezet.",
-                       ok: "Zet op \(here)") {
+          Button("Apply to \(here)") {
+            if confirm("Apply profile \"\(p.name)\" to \(here)?",
+                       "The groups of \(here) will be replaced, and levels, on/off, pan, master and EQ will be set on the console.",
+                       ok: "Apply to \(here)") {
               c.applyProfile(p.id)
             }
           }
           .disabled(c.aux == nil)
-          Button { if confirm("Profiel \"\(p.name)\" verwijderen?", ok: "Verwijder", destructive: true) { c.deleteProfile(p.id) } } label: {
+          Button { if confirm("Delete profile \"\(p.name)\"?", ok: "Delete", destructive: true) { c.deleteProfile(p.id) } } label: {
             Image(systemName: "trash")
           }
-          .help("Verwijderen")
+          .help("Delete")
         }
       }
     }
@@ -174,17 +174,17 @@ struct DevicesView: View {
   var body: some View {
     let c = model.client
     AdminPage {
-      Card(title: "Telefoons", subtitle: "Een telefoon hoort bij één mix: de eerste die de muzikant kiest, of die je hier toewijst. Alleen jij wisselt of maakt los.") {
+      Card(title: "Phones", subtitle: "A phone belongs to one mix: the first one the musician chooses, or the one you assign here. Only you can change or release it.") {
         if let link = model.monitorLink {
           HStack {
-            Text("Monitor-app:").foregroundColor(Theme.dim)
+            Text("Monitor app:").foregroundColor(Theme.dim)
             Text(link).textSelection(.enabled)
-            Button { copy(link) } label: { Image(systemName: "doc.on.doc") }.help("Kopieer")
+            Button { copy(link) } label: { Image(systemName: "doc.on.doc") }.help("Copy")
           }
         }
       }
       if c.devices.isEmpty {
-        Text("Nog geen telefoons aangemeld.").foregroundColor(Theme.dim)
+        Text("No phones registered yet.").foregroundColor(Theme.dim)
       }
       ForEach(c.devices) { d in DeviceRow(model: model, device: d) }
     }
@@ -212,21 +212,21 @@ struct DeviceRow: View {
     let mix = Binding<Int>(get: { device.aux ?? -1 }, set: { c.assignDevice(device.id, aux: $0 < 0 ? nil : $0) })
     Row {
       LED(color: device.online ? Theme.green : Color(hex: "#6b6e74"))
-      TextField("Naam", text: $box.text)
+      TextField("Name", text: $box.text)
         .textFieldStyle(.roundedBorder)
         .frame(width: 220)
         .onSubmit { rename() }
       Text(device.online ? "online" : ago(device.lastSeen)).font(.caption).foregroundColor(Theme.dim).frame(width: 110, alignment: .leading)
       Spacer()
       Picker("Mix", selection: mix) {
-        Text("Los (kiest zelf)").tag(-1)
+        Text("Unassigned (chooses itself)").tag(-1)
         ForEach(c.console?.auxes ?? []) { a in Text(a.name).tag(a.index) }
       }
       .frame(width: 220)
-      Button { if confirm("\"\(device.name)\" vergeten?", "De telefoon meldt zich opnieuw aan als hij weer verbindt.", ok: "Vergeet", destructive: true) { c.forgetDevice(device.id) } } label: {
+      Button { if confirm("Forget \"\(device.name)\"?", "The phone registers again the next time it connects.", ok: "Forget", destructive: true) { c.forgetDevice(device.id) } } label: {
         Image(systemName: "trash")
       }
-      .help("Vergeten")
+      .help("Forget")
     }
     .onChange(of: device.name) { _, n in box.text = n }
   }
@@ -250,46 +250,46 @@ struct BridgeStatusView: View {
         HStack(alignment: .top, spacing: 16) {
           Card(title: "Bridge") {
             Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 6) {
-              GridRow { Text("Naam").foregroundColor(Theme.dim); Text(b.name) }
-              GridRow { Text("Versie").foregroundColor(Theme.dim); Text(b.version) }
-              GridRow { Text("Draait").foregroundColor(Theme.dim); Text(duration(b.uptimeSec)) }
-              GridRow { Text("Verbonden").foregroundColor(Theme.dim); Text("\(b.clients) apps") }
-              GridRow { Text("Pincode").foregroundColor(Theme.dim); Text(b.pinRequired ? "aan" : "uit — iedereen mag alles").foregroundColor(b.pinRequired ? Theme.text : Theme.amber) }
-              GridRow { Text("Poorten").foregroundColor(Theme.dim); Text([b.httpPort.map { "HTTP \($0)" }, b.httpsPort.map { "HTTPS \($0)" }].compactMap { $0 }.joined(separator: " · ")) }
+              GridRow { Text("Name").foregroundColor(Theme.dim); Text(b.name) }
+              GridRow { Text("Version").foregroundColor(Theme.dim); Text(b.version) }
+              GridRow { Text("Uptime").foregroundColor(Theme.dim); Text(duration(b.uptimeSec)) }
+              GridRow { Text("Connected").foregroundColor(Theme.dim); Text("\(b.clients) apps") }
+              GridRow { Text("PIN").foregroundColor(Theme.dim); Text(b.pinRequired ? "on" : "off — anyone has full access").foregroundColor(b.pinRequired ? Theme.text : Theme.amber) }
+              GridRow { Text("Ports").foregroundColor(Theme.dim); Text([b.httpPort.map { "HTTP \($0)" }, b.httpsPort.map { "HTTPS \($0)" }].compactMap { $0 }.joined(separator: " · ")) }
               GridRow { Text("LV1").foregroundColor(Theme.dim); Text(lv1Line(b.lv1)) }
             }
             HStack {
-              Button("Toon log…") { openWindow(id: "log") }
-              Button("Admin in de browser") { model.openAdmin() }
+              Button("Show Log…") { openWindow(id: "log") }
+              Button("Admin in the Browser") { model.openAdmin() }
             }
           }
-          Card(title: "Telefoons koppelen") {
+          Card(title: "Connect phones") {
             if let link = model.monitorLink {
               HStack(alignment: .top, spacing: 14) {
                 if let qr = qrImage(link) {
                   Image(nsImage: qr).interpolation(.none).resizable().frame(width: 150, height: 150)
                     .padding(8).background(Color.white).cornerRadius(6)
-                    .accessibilityLabel("QR-code naar \(link)")
+                    .accessibilityLabel("QR code for \(link)")
                 }
                 VStack(alignment: .leading, spacing: 8) {
-                  Text("Scan met de camera van de telefoon:").foregroundColor(Theme.dim)
+                  Text("Scan with the phone's camera:").foregroundColor(Theme.dim)
                   Text(link).font(.system(size: 13, design: .monospaced)).textSelection(.enabled)
-                  Button("Kopieer link") { copy(link) }
+                  Button("Copy Link") { copy(link) }
                   if b.httpsPort != nil, let ip = b.addresses.first, let p = b.httpPort {
-                    Text("Certificaat installeren: http://\(ip):\(p)/setup").font(.caption).foregroundColor(Theme.dim).textSelection(.enabled)
+                    Text("Install the certificate: http://\(ip):\(p)/setup").font(.caption).foregroundColor(Theme.dim).textSelection(.enabled)
                   }
                 }
               }
             } else {
-              Text("Geen netwerkadres bekend.").foregroundColor(Theme.dim)
+              Text("No network address known.").foregroundColor(Theme.dim)
             }
           }
           .frame(width: 400)
         }
-        Card(title: "Verbindingen met de LV1", subtitle: "Eén verbinding per mix, net als elk MyMon-apparaat. Mix 1 blijft altijd open; andere sluiten 30 s na de laatste gebruiker.") {
+        Card(title: "Connections to the LV1", subtitle: "One connection per mix, just like every MyMon device. Mix 1 always stays open; the others close 30 s after the last user.") {
           Grid(alignment: .leading, horizontalSpacing: 20, verticalSpacing: 6) {
             GridRow {
-              ForEach(["Mix", "Status", "Poort", "Gebruikers", "Herverbonden", "Open sinds"], id: \.self) {
+              ForEach(["Mix", "Status", "Port", "Users", "Reconnects", "Open for"], id: \.self) {
                 Text($0).font(.caption.weight(.semibold)).foregroundColor(Theme.dim)
               }
             }
@@ -307,7 +307,7 @@ struct BridgeStatusView: View {
           .font(.system(size: 12, design: .monospaced))
         }
       } else {
-        Text("Wachten op de status van de bridge…").foregroundColor(Theme.dim)
+        Text("Waiting for the bridge status…").foregroundColor(Theme.dim)
       }
     }
   }
@@ -324,7 +324,7 @@ func duration(_ sec: Double) -> String {
   let s = Int(sec)
   if s < 60 { return "\(s) s" }
   if s < 3600 { return "\(s / 60) min" }
-  return "\(s / 3600) u \(s % 3600 / 60) min"
+  return "\(s / 3600) h \(s % 3600 / 60) min"
 }
 
 func copy(_ text: String) {

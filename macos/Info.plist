@@ -9,13 +9,13 @@
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>0.4.0</string>
   <key>CFBundleVersion</key><string>1</string>
-  <key>CFBundleDevelopmentRegion</key><string>nl</string>
+  <key>CFBundleDevelopmentRegion</key><string>en</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.music</string>
   <key>NSPrincipalClass</key><string>NSApplication</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSLocalNetworkUsageDescription</key>
-  <string>LV1 Monitor praat met de LV1-console en met telefoons op het lokale netwerk.</string>
+  <string>LV1 Monitor talks to the LV1 console and to phones on the local network.</string>
   <key>NSBonjourServices</key>
   <array><string>_lv1monitor._tcp</string></array>
   <key>NSAppTransportSecurity</key>

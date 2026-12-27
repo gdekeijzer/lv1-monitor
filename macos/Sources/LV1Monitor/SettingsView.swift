@@ -10,7 +10,7 @@ struct SettingsView: View {
       BridgeSettings(model: model)
         .tabItem { Label("Bridge", systemImage: "point.3.connected.trianglepath.dotted") }
       GeneralSettings(model: model)
-        .tabItem { Label("Algemeen", systemImage: "gearshape") }
+        .tabItem { Label("General", systemImage: "gearshape") }
     }
     .frame(width: 620)
     .preferredColorScheme(.dark)
@@ -24,9 +24,9 @@ struct BridgeSettings: View {
     let source = Binding<BridgeSource>(get: { model.settings.source }, set: { model.useSource($0) })
     Form {
       Section {
-        Picker("Waar draait de bridge?", selection: source) {
-          Text("Op deze Mac").tag(BridgeSource.local)
-          Text("Op het netwerk").tag(BridgeSource.network)
+        Picker("Where does the bridge run?", selection: source) {
+          Text("On this Mac").tag(BridgeSource.local)
+          Text("On the network").tag(BridgeSource.network)
         }
         .pickerStyle(.segmented)
       }
@@ -65,36 +65,36 @@ struct LocalBridgeSection: View {
       .padding(.vertical, 4)
     }
     Section {
-      TextField("LV1-console (IP-adres)", text: $s.lv1Host)
-      TextField("Poort voor de apps (HTTP)", value: $s.httpPort, format: .number.grouping(.never))
-      Toggle("HTTPS voor telefoons", isOn: $s.httpsEnabled)
+      TextField("LV1 console (IP address)", text: $s.lv1Host)
+      TextField("Port for the apps (HTTP)", value: $s.httpPort, format: .number.grouping(.never))
+      Toggle("HTTPS for phones", isOn: $s.httpsEnabled)
       if s.httpsEnabled {
-        TextField("HTTPS-poort", value: $s.httpsPort, format: .number.grouping(.never))
+        TextField("HTTPS port", value: $s.httpsPort, format: .number.grouping(.never))
       }
-      SecureField("Engineer-pincode", text: $s.pin, prompt: Text("geen"))
-      TextField("Naam op het netwerk", text: $s.bridgeName, prompt: Text("LV1 Monitor (\(Host.current().localizedName ?? "Mac"))"))
+      SecureField("Engineer PIN", text: $s.pin, prompt: Text("none"))
+      TextField("Name on the network", text: $s.bridgeName, prompt: Text("LV1 Monitor (\(Host.current().localizedName ?? "Mac"))"))
       HStack {
-        Text("Datamap")
+        Text("Data folder")
         Spacer()
         Text(s.dataDir).font(.caption).foregroundColor(.secondary).lineLimit(1).truncationMode(.middle)
-        Button("Kies…") { chooseDataDir() }
+        Button("Choose…") { chooseDataDir() }
         Button { NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: s.dataDir) } label: { Image(systemName: "folder") }
-          .help("Toon in Finder")
+          .help("Show in Finder")
       }
     } footer: {
-      Text("Groepen, shows, profielen en certificaten staan in de datamap. Wijzigingen gelden na een herstart van de bridge.")
+      Text("Groups, shows, profiles and certificates are stored in the data folder. Changes take effect after restarting the bridge.")
         .font(.caption).foregroundColor(.secondary)
     }
     Section {
-      Toggle("Start de bridge als de app opent", isOn: $s.autoStart)
-      Toggle("Bekendmaken op het netwerk (Bonjour)", isOn: $s.mdns)
-      Toggle("Blijf draaien als het venster dicht is", isOn: $s.keepRunning)
+      Toggle("Start the bridge when the app opens", isOn: $s.autoStart)
+      Toggle("Announce on the network (Bonjour)", isOn: $s.mdns)
+      Toggle("Keep running when the window is closed", isOn: $s.keepRunning)
     }
     Section {
       HStack {
-        Button("Herstart bridge") { model.restartLocal() }.disabled(!p.isActive)
+        Button("Restart Bridge") { model.restartLocal() }.disabled(!p.isActive)
         Spacer()
-        Button("Toon log…") { openWindow(id: "log") }
+        Button("Show Log…") { openWindow(id: "log") }
       }
     }
   }
@@ -110,25 +110,25 @@ struct LocalBridgeSection: View {
 
   private var title: String {
     switch model.process.phase {
-    case .running: return "Lokale bridge draait"
-    case .starting: return "Bridge start…"
-    case .stopping: return "Bridge stopt…"
-    case .failed: return "Bridge gestopt met een fout"
-    case .stopped: return "Lokale bridge staat uit"
+    case .running: return "Local bridge is running"
+    case .starting: return "Bridge starting…"
+    case .stopping: return "Bridge stopping…"
+    case .failed: return "Bridge stopped with an error"
+    case .stopped: return "Local bridge is off"
     }
   }
 
   private var subtitle: String {
     let p = model.process
     if case let .failed(reason) = p.phase { return reason }
-    guard p.isActive else { return "Telefoons en de admin kunnen nu niet verbinden." }
+    guard p.isActive else { return "Phones and the admin can't connect right now." }
     var parts: [String] = []
-    if let t = p.startedAt { parts.append("Sinds " + t.formatted(date: .omitted, time: .shortened)) }
+    if let t = p.startedAt { parts.append("Since " + t.formatted(date: .omitted, time: .shortened)) }
     if let b = model.client.bridgeStatus {
       let lv1 = b.lv1
-      parts.append(lv1.status == "ready" ? "LV1 \(lv1.version.map { "\($0.hasPrefix("v") ? $0 : "v" + $0) " } ?? "")op poort \(lv1.port.map(String.init) ?? "?")" : "LV1: \(lv1.status)")
-      parts.append("\(b.clients) verbonden")
-      parts.append("\(b.auxes.count) mixen open")
+      parts.append(lv1.status == "ready" ? "LV1 \(lv1.version.map { "\($0.hasPrefix("v") ? $0 : "v" + $0) " } ?? "")on port \(lv1.port.map(String.init) ?? "?")" : "LV1: \(lv1.status)")
+      parts.append("\(b.clients) connected")
+      parts.append("\(b.auxes.count) \(b.auxes.count == 1 ? "mix" : "mixes") open")
     }
     return parts.joined(separator: " · ")
   }
@@ -138,7 +138,7 @@ struct LocalBridgeSection: View {
     panel.canChooseDirectories = true
     panel.canChooseFiles = false
     panel.canCreateDirectories = true
-    panel.prompt = "Kies"
+    panel.prompt = "Choose"
     panel.directoryURL = URL(fileURLWithPath: model.settings.dataDir)
     if panel.runModal() == .OK, let url = panel.url { model.settings.dataDir = url.path }
   }
@@ -154,7 +154,7 @@ struct NetworkBridgeSection: View {
       if found.isEmpty {
         HStack(spacing: 8) {
           ProgressView().controlSize(.small)
-          Text("Zoeken naar bridges op dit netwerk…").foregroundColor(.secondary)
+          Text("Looking for bridges on this network…").foregroundColor(.secondary)
         }
       }
       ForEach(found) { b in
@@ -166,7 +166,7 @@ struct NetworkBridgeSection: View {
             LED(color: Theme.green)
             VStack(alignment: .leading, spacing: 2) {
               Text(b.name).fontWeight(.semibold)
-              Text([b.address, b.version.map { "versie \($0)" }, b.pin ? "pincode gevraagd" : nil].compactMap { $0 }.joined(separator: " · "))
+              Text([b.address, b.version.map { "version \($0)" }, b.pin ? "PIN required" : nil].compactMap { $0 }.joined(separator: " · "))
                 .font(.caption).foregroundColor(.secondary)
             }
             Spacer()
@@ -177,28 +177,28 @@ struct NetworkBridgeSection: View {
         .buttonStyle(.plain)
       }
     } header: {
-      Text("Gevonden via Bonjour")
+      Text("Found via Bonjour")
     }
     Section {
-      TextField("Adres (host:poort)", text: $s.remoteAddress, prompt: Text("192.168.8.40:8080"))
-      SecureField("Engineer-pincode", text: $s.remotePin, prompt: Text("als de bridge erom vraagt"))
+      TextField("Address (host:port)", text: $s.remoteAddress, prompt: Text("192.168.8.40:8080"))
+      SecureField("Engineer PIN", text: $s.remotePin, prompt: Text("if the bridge asks for it"))
       HStack {
         Text(status).font(.caption).foregroundColor(.secondary)
         Spacer()
-        Button("Verbind") { model.connectRemote() }.buttonStyle(.borderedProminent).disabled(model.remoteURL == nil)
+        Button("Connect") { model.connectRemote() }.buttonStyle(.borderedProminent).disabled(model.remoteURL == nil)
       }
     } footer: {
-      Text("De lokale bridge blijft uit zolang je met een andere bridge verbonden bent.")
+      Text("The local bridge stays off while you are connected to another bridge.")
         .font(.caption).foregroundColor(.secondary)
     }
   }
 
   private var status: String {
     switch model.client.conn {
-    case .open: return model.client.isEngineer ? "Verbonden als engineer" : "Verbonden, pincode nodig"
-    case .connecting: return "Verbinden…"
-    case .closed: return "Geen verbinding, opnieuw proberen…"
-    case .idle: return "Niet verbonden"
+    case .open: return model.client.isEngineer ? "Connected as engineer" : "Connected, PIN required"
+    case .connecting: return "Connecting…"
+    case .closed: return "No connection, retrying…"
+    case .idle: return "Not connected"
     }
   }
 }
@@ -209,29 +209,29 @@ struct GeneralSettings: View {
   var body: some View {
     Form {
       Section {
-        LabeledContent("Monitor-app voor telefoons") {
+        LabeledContent("Monitor app for phones") {
           if let link = model.monitorLink {
             HStack {
               Text(link).textSelection(.enabled)
               Button { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(link, forType: .string) } label: {
                 Image(systemName: "doc.on.doc")
               }
-              .help("Kopieer")
+              .help("Copy")
             }
           } else {
             Text("–").foregroundColor(.secondary)
           }
         }
         HStack {
-          Button("Open admin in de browser") { model.openAdmin() }
-          Button("Open monitor-app") { model.openMonitor() }
+          Button("Open Admin in the Browser") { model.openAdmin() }
+          Button("Open Monitor App") { model.openMonitor() }
         }
       } footer: {
-        Text("Alles van de admin zit ook in deze app (tabbladen Shows, Profielen, Telefoons, Bridge). De admin in de browser blijft werken, bijvoorbeeld op een iPad.")
+        Text("Everything in the admin is also in this app (tabs Shows, Profiles, Phones, Bridge). The admin in the browser keeps working, for example on an iPad.")
           .font(.caption).foregroundColor(.secondary)
       }
       Section {
-        LabeledContent("Versie", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev")
+        LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev")
         if let b = model.client.bridgeStatus { LabeledContent("Bridge", value: "\(b.name) · \(b.version)") }
         if let v = model.client.console?.version { LabeledContent("Console", value: "eMotion LV1 \(v)") }
       }
@@ -269,13 +269,13 @@ struct LogView: View {
       }
       Divider()
       HStack {
-        Text("\(lines.count) regels").font(.caption).foregroundColor(.secondary)
+        Text("\(lines.count) lines").font(.caption).foregroundColor(.secondary)
         Spacer()
-        Button("Kopieer alles") {
+        Button("Copy All") {
           NSPasteboard.general.clearContents()
           NSPasteboard.general.setString(lines.joined(separator: "\n"), forType: .string)
         }
-        if model.settings.source == .local { Button("Wis") { model.process.clearLog() } }
+        if model.settings.source == .local { Button("Clear") { model.process.clearLog() } }
       }
       .padding(8)
     }
@@ -286,8 +286,8 @@ struct LogView: View {
 
   private func color(_ line: String) -> Color {
     let l = line.lowercased()
-    if l.contains("fout") || l.contains("mislukt") || l.contains("error") || l.contains("in gebruik") { return Theme.red }
-    if l.contains("let op") || l.contains("herverbind") || l.contains("reconnect") { return Theme.amber }
+    if l.contains("failed") || l.contains("aborted") || l.contains("error") || l.contains("already in use") { return Theme.red }
+    if l.contains("warning") || l.contains("retrying") || l.contains("reconnect") { return Theme.amber }
     return Color(hex: "#c9cbcf")
   }
 }

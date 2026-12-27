@@ -1,6 +1,6 @@
 import SwiftUI
 
-/** Kleurkeuze: het vaste palet, plus "geen" (dan de standaardkleur). */
+/** Kleurkeuze: het vaste palet, plus "none" (dan de standaardkleur). */
 struct Swatches: View {
   @Binding var value: String?
   var allowNone = true
@@ -23,7 +23,7 @@ struct Swatches: View {
           Image(systemName: "circle.slash").font(.system(size: 20)).foregroundColor(value == nil ? .white : Theme.dim)
         }
         .buttonStyle(.plain)
-        .help("Standaardkleur")
+        .help("Default color")
       }
     }
   }
@@ -40,12 +40,12 @@ struct GroupEditor: View {
     let existing = c.groups.first { $0.id == draft.groupId }
     VStack(alignment: .leading, spacing: 16) {
       HStack {
-        Text(draft.groupId == nil ? "Nieuwe groep" : "Groep bewerken").font(.title2.weight(.bold))
+        Text(draft.groupId == nil ? "New group" : "Edit group").font(.title2.weight(.bold))
         Spacer()
         Text("mix \(model.currentAux?.name ?? "–")").foregroundColor(.secondary)
       }
       HStack(spacing: 16) {
-        TextField("Naam, bijv. Drums", text: $draft.name)
+        TextField("Name, e.g. Drums", text: $draft.name)
           .textFieldStyle(.roundedBorder)
           .font(.system(size: 14))
           .frame(width: 240)
@@ -58,9 +58,9 @@ struct GroupEditor: View {
             VStack(alignment: .leading, spacing: 8) {
               HStack {
                 Text(typeName(type)).font(.headline)
-                Text("\(picked) van \(chans.count)").foregroundColor(.secondary)
+                Text("\(picked) of \(chans.count)").foregroundColor(.secondary)
                 Spacer()
-                Button(picked == chans.count ? "Geen" : "Alle") {
+                Button(picked == chans.count ? "None" : "All") {
                   if picked == chans.count { chans.forEach { draft.members.remove($0.id) } } else { chans.forEach { draft.members.insert($0.id) } }
                 }
               }
@@ -70,7 +70,7 @@ struct GroupEditor: View {
                   Button {
                     if on { draft.members.remove(ch.id) } else { draft.members.insert(ch.id) }
                   } label: {
-                    Scribble(top: ch.on ? FaderLaw.format(ch.gain) : "uit", name: ch.name,
+                    Scribble(top: ch.on ? FaderLaw.format(ch.gain) : "off", name: ch.name,
                              hex: on ? (draft.color ?? model.channelColor(ch)) : "#3a3c41", width: 80, selected: on)
                   }
                   .buttonStyle(.plain)
@@ -85,12 +85,12 @@ struct GroupEditor: View {
       }
       HStack {
         if let existing {
-          Button("Verwijder…", role: .destructive) { model.deleteGroup(existing) }
+          Button("Delete…", role: .destructive) { model.deleteGroup(existing) }
         }
         Spacer()
-        Text("\(draft.members.count) kanalen").foregroundColor(.secondary)
-        Button("Annuleer") { model.groupDraft = nil }.keyboardShortcut(.cancelAction)
-        Button(draft.groupId == nil ? "Maak groep" : "Bewaar") { model.saveGroup(draft) }
+        Text("\(draft.members.count) \(draft.members.count == 1 ? "channel" : "channels")").foregroundColor(.secondary)
+        Button("Cancel") { model.groupDraft = nil }.keyboardShortcut(.cancelAction)
+        Button(draft.groupId == nil ? "Create Group" : "Save") { model.saveGroup(draft) }
           .keyboardShortcut(.defaultAction)
           .disabled(draft.name.trimmingCharacters(in: .whitespaces).isEmpty)
       }
@@ -111,12 +111,12 @@ struct MixLabelEditor: View {
       Text("Mix \(draft.aux + 1)").font(.title2.weight(.bold))
       TextField(draft.consoleName, text: $draft.name).textFieldStyle(.roundedBorder).frame(width: 260)
       Swatches(value: $draft.color)
-      Text("Op de console heet deze mix \"\(draft.consoleName)\". Naam en kleur hier gelden in alle apps; leeg = de consolenaam.")
+      Text("On the console this mix is called \"\(draft.consoleName)\". The name and color here apply in all apps; empty = the console name.")
         .font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
       HStack {
         Spacer()
-        Button("Annuleer") { model.mixLabelDraft = nil }.keyboardShortcut(.cancelAction)
-        Button("Bewaar") { model.saveMixLabel(draft) }.keyboardShortcut(.defaultAction)
+        Button("Cancel") { model.mixLabelDraft = nil }.keyboardShortcut(.cancelAction)
+        Button("Save") { model.saveMixLabel(draft) }.keyboardShortcut(.defaultAction)
       }
     }
     .padding(20)
@@ -135,7 +135,7 @@ struct EqPanel: View {
       HStack {
         Text("EQ · \(model.currentAux?.name ?? "–")").font(.headline)
         Spacer()
-        Button("Alles vlak") { for b in 1...4 { c.setEq(band: b, gain: 0, final: true) } }
+        Button("Flatten All") { for b in 1...4 { c.setEq(band: b, gain: 0, final: true) } }
           .controlSize(.small)
       }
       ForEach(1...4, id: \.self) { band in
@@ -143,7 +143,7 @@ struct EqPanel: View {
         VStack(alignment: .leading, spacing: 6) {
           HStack {
             Text("Band \(band)").fontWeight(.semibold)
-            if b.on == false { Text("staat uit op de console").font(.caption).foregroundColor(Theme.amber) }
+            if b.on == false { Text("off on the console").font(.caption).foregroundColor(Theme.amber) }
             Spacer()
             Text("\(FaderLaw.format(b.gain ?? 0)) dB · \(fmtHz(b.freq ?? 1000))")
               .font(.system(size: 12, design: .monospaced)).foregroundColor(Theme.lcd)

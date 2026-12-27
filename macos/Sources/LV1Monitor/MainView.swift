@@ -36,7 +36,7 @@ struct MainView: View {
     .toolbar {
       ToolbarItem(placement: .principal) {
         if ready {
-          Picker("Weergave", selection: $model.tab) {
+          Picker("View", selection: $model.tab) {
             ForEach(MainTab.allCases) { t in Text(t.rawValue).tag(t) }
           }
           .pickerStyle(.segmented)
@@ -45,7 +45,7 @@ struct MainView: View {
       }
       ToolbarItem(placement: .primaryAction) { BridgePill(model: model) }
       ToolbarItem(placement: .primaryAction) {
-        SettingsLink { Image(systemName: "gearshape") }.help("Instellingen (⌘,)")
+        SettingsLink { Image(systemName: "gearshape") }.help("Settings (⌘,)")
       }
     }
     .navigationTitle("LV1 Monitor")
@@ -137,11 +137,11 @@ struct MixButton: View {
       .contentShape(Rectangle())
     }
     .buttonStyle(.plain)
-    .help(warm && !on ? "Blijft verbonden: terugwisselen is direct" : aux.name)
+    .help(warm && !on ? "Stays connected: switching back is instant" : aux.name)
     .contextMenu {
-      Button("Naam en kleur…") { model.mixLabelDraft = MixLabelDraft(aux) }
+      Button("Name and Color…") { model.mixLabelDraft = MixLabelDraft(aux) }
       if aux.consoleName != nil, aux.consoleName != aux.name {
-        Button("Terug naar consolenaam (\(aux.consoleName!))") { c.setAuxLabel(aux.index, name: .some(nil), color: nil) }
+        Button("Back to Console Name (\(aux.consoleName!))") { c.setAuxLabel(aux.index, name: .some(nil), color: nil) }
       }
     }
     .accessibilityAddTraits(on ? .isSelected : [])
@@ -173,16 +173,16 @@ struct BridgePill: View {
 
   private var state: (Color, String) {
     let c = model.client
-    let place = model.settings.source == .local ? "Bridge op deze Mac" : "Bridge op het netwerk"
-    if model.settings.source == .local, case .failed = model.process.phase { return (Theme.red, "Lokale bridge gestopt") }
-    if model.settings.source == .local, !model.process.isActive { return (Color(hex: "#6b6e74"), "Lokale bridge uit") }
+    let place = model.settings.source == .local ? "Bridge on this Mac" : "Bridge on the network"
+    if model.settings.source == .local, case .failed = model.process.phase { return (Theme.red, "Local bridge stopped") }
+    if model.settings.source == .local, !model.process.isActive { return (Color(hex: "#6b6e74"), "Local bridge off") }
     switch c.conn {
     case .open:
       let lv1 = c.bridgeStatus?.lv1
       if let lv1, lv1.status == "ready" { return (Theme.green, "\(place) · LV1 \(lv1.host)") }
-      return (Theme.amber, "\(place) · LV1 zoeken")
-    case .connecting, .closed: return (Theme.amber, "Verbinden…")
-    case .idle: return (Color(hex: "#6b6e74"), "Niet verbonden")
+      return (Theme.amber, "\(place) · finding LV1")
+    case .connecting, .closed: return (Theme.amber, "Connecting…")
+    case .idle: return (Color(hex: "#6b6e74"), "Not connected")
     }
   }
 }
@@ -227,11 +227,11 @@ struct MixerView: View {
     let fader = min(faderFull, max(faderMin, (avail - CGFloat(rows - 1) * rowGap) / CGFloat(rows) - stripChrome))
 
     HStack(alignment: .top, spacing: 14) {
-      Panel(title: "GROEPEN") {
+      Panel(title: "GROUPS") {
         HStack(spacing: 10) {
           Button { model.newGroup() } label: { Image(systemName: "plus") }
-            .buttonStyle(.plain).help("Nieuwe groep")
-          Button("Alle kanalen") { model.selectedGroup = nil }
+            .buttonStyle(.plain).help("New group")
+          Button("All channels") { model.selectedGroup = nil }
             .buttonStyle(.plain)
             .font(.system(size: 11, weight: selected == nil ? .bold : .regular))
             .foregroundColor(selected == nil ? Theme.amber : Theme.dim)
@@ -239,8 +239,8 @@ struct MixerView: View {
       } content: {
         if groups.isEmpty {
           VStack(alignment: .leading, spacing: 8) {
-            Text("Nog geen groepen voor deze mix.").foregroundColor(Theme.dim)
-            Button("Nieuwe groep…") { model.newGroup() }
+            Text("No groups for this mix yet.").foregroundColor(Theme.dim)
+            Button("New Group…") { model.newGroup() }
           }
           .frame(width: groupsW, height: fader + stripChrome - 4, alignment: .topLeading)
         } else {
@@ -263,13 +263,13 @@ struct MixerView: View {
       Panel(title: membersTitle(selected, count: chans.count)) {
         HStack(spacing: 12) {
           if let selected {
-            Button("Bewerk groep…") { model.editGroup(selected) }.buttonStyle(.plain).foregroundColor(Theme.amber)
+            Button("Edit Group…") { model.editGroup(selected) }.buttonStyle(.plain).foregroundColor(Theme.amber)
           }
-          Text("⌥ = fijn").font(.system(size: 11))
+          Text("⌥ = fine").font(.system(size: 11))
           Button { model.settings.hideOff.toggle() } label: {
             HStack(spacing: 5) {
               LED(color: hideOff ? Theme.amber : Color(hex: "#4a4c52"))
-              Text(hideOff ? "Alleen ON\(hidden > 0 ? " · \(hidden) verborgen" : "")" : "Alleen ON")
+              Text(hideOff ? "Only ON\(hidden > 0 ? " · \(hidden) hidden" : "")" : "Only ON")
                 .font(.system(size: 11, weight: .semibold))
             }
             .padding(.horizontal, 8)
@@ -279,15 +279,15 @@ struct MixerView: View {
             .foregroundColor(hideOff ? Theme.amber : Theme.dim)
           }
           .buttonStyle(.plain)
-          .help(hideOff ? "Toon ook de kanalen die uit staan (⇧⌘O)" : "Verberg kanalen die uit staan, in alle mixen (⇧⌘O)")
-          .accessibilityLabel("Alleen kanalen die aan staan")
+          .help(hideOff ? "Also show channels that are off (⇧⌘O)" : "Hide channels that are off, in all mixes (⇧⌘O)")
+          .accessibilityLabel("Only Channels That Are On")
           .accessibilityAddTraits(hideOff ? .isSelected : [])
         }
       } content: {
         if chans.isEmpty, hidden > 0 {
           VStack(alignment: .leading, spacing: 8) {
-            Text("Alle \(hidden) kanalen staan uit en zijn verborgen.").foregroundColor(Theme.dim)
-            Button("Toon ze") { model.settings.hideOff = false }
+            Text("All \(hidden) channels are off and hidden.").foregroundColor(Theme.dim)
+            Button("Show Them") { model.settings.hideOff = false }
           }
           .frame(maxWidth: .infinity, minHeight: fader + stripChrome - 4, alignment: .topLeading)
         } else {
@@ -320,8 +320,8 @@ struct MixerView: View {
   }
 
   private func membersTitle(_ g: GroupState?, count: Int) -> String {
-    guard let g else { return "ALLE KANALEN · \(count)" }
-    return "\(g.name.uppercased()) · \(count) KANALEN"
+    guard let g else { return "ALL CHANNELS · \(count)" }
+    return "\(g.name.uppercased()) · \(count) \(count == 1 ? "CHANNEL" : "CHANNELS")"
   }
 
   private func members(_ g: GroupState?) -> [ChannelState] {
@@ -350,40 +350,40 @@ struct GroupStrip: View {
     let c = model.client
     VStack(spacing: 8) {
       Button { model.selectedGroup = group.id } label: {
-        Scribble(top: "GROEP", name: group.name, hex: hex, selected: selected)
+        Scribble(top: "GROUP", name: group.name, hex: hex, selected: selected)
       }
       .buttonStyle(.plain)
-      .help("Klik: kanalen tonen · rechtsklik: bewerken, volgorde, kopiëren")
+      .help("Click: show channels · right-click: edit, reorder, copy")
       .contextMenu {
-        Button("Bewerk…") { model.editGroup(group) }
-        Button("Naar links") { c.moveGroup(group.id, by: -1) }.disabled(c.groups.first?.id == group.id)
-        Button("Naar rechts") { c.moveGroup(group.id, by: 1) }.disabled(c.groups.last?.id == group.id)
-        Menu("Kopieer naar") {
+        Button("Edit…") { model.editGroup(group) }
+        Button("Move Left") { c.moveGroup(group.id, by: -1) }.disabled(c.groups.first?.id == group.id)
+        Button("Move Right") { c.moveGroup(group.id, by: 1) }.disabled(c.groups.last?.id == group.id)
+        Menu("Copy to") {
           ForEach((c.console?.auxes ?? []).filter { $0.index != c.aux }) { a in
             Button(a.name) { c.copyGroup(group.id, to: a.index) }
           }
         }
         Divider()
-        Button("Verwijder…", role: .destructive) { model.deleteGroup(group) }
+        Button("Delete…", role: .destructive) { model.deleteGroup(group) }
       }
       Button { model.editGroup(group) } label: {
-        Text("\(group.members.count) kanalen").font(.system(size: 11)).foregroundColor(Theme.dim)
+        Text("\(group.members.count) \(group.members.count == 1 ? "channel" : "channels")").font(.system(size: 11)).foregroundColor(Theme.dim)
           .underline(false)
       }
       .buttonStyle(.plain)
       .frame(height: 50)
-      .help("Groep bewerken")
+      .help("Edit group")
       HStack(spacing: 4) {
         LitKey(title: "SEL", lit: selected, color: Theme.amber, width: 34) {
           model.selectedGroup = selected ? nil : group.id
         }
-        .help("Kanalen van deze groep tonen")
+        .help("Show this group's channels")
         LitKey(title: "ON", lit: group.off != true, color: Theme.green, width: 34) {
           c.setGroupOn(group.id, group.off == true)
         }
-        .help(group.off == true ? "Groep weer aan (de kanalen die aan stonden)" : "Hele groep uit")
+        .help(group.off == true ? "Group back on (the channels that were on)" : "Whole group off")
       }
-      FaderView(value: group.position, color: Color(hex: hex), label: "Groepsfader \(group.name)", height: fader) { db, final in
+      FaderView(value: group.position, color: Color(hex: hex), label: "Group fader \(group.name)", height: fader) { db, final in
         c.setGroup(group.id, db, final: final)
       }
       LCD(text: FaderLaw.offset(group.position))
@@ -406,14 +406,14 @@ struct ChannelStrip: View {
     VStack(spacing: 8) {
       Scribble(top: number, name: ch.name, hex: hex)
         .contextMenu {
-          Menu("Kleur") {
+          Menu("Color") {
             ForEach(Array(Theme.palette.enumerated()), id: \.offset) { i, col in
               Button(paletteNames[i]) { c.setChannelColor(ch.ref, col) }
             }
             Divider()
-            Button("Standaard") { c.setChannelColor(ch.ref, nil) }
+            Button("Default") { c.setChannelColor(ch.ref, nil) }
           }
-          Text("Kleur geldt voor alle mixen")
+          Text("Color applies to all mixes")
         }
       PanKnob(value: ch.pan, label: "Pan \(ch.name)") { v, final in
         c.setPan(ch.ref, v, final: final)
@@ -454,7 +454,7 @@ struct MasterStrip: View {
         Scribble(top: aux.map { "AUX \($0.index + 1)" } ?? "AUX", name: aux?.name ?? "–", hex: hex, width: 138)
       }
       .buttonStyle(.plain)
-      .help("Naam en kleur van deze mix")
+      .help("Name and color of this mix")
       VStack(spacing: 4) {
         LitKey(title: "EQ", lit: model.showEq || eqActive, color: Theme.amber, width: 72) { model.showEq.toggle() }
           .popover(isPresented: $model.showEq, arrowEdge: .leading) { EqPanel(model: model) }
@@ -464,9 +464,9 @@ struct MasterStrip: View {
       HStack(spacing: 6) {
         LitKey(title: "MUTE", lit: muted, color: Theme.red, width: 64) { c.setMute(!muted) }
         LitKey(title: "DIM", lit: c.dim, color: Theme.amber, width: 64) { c.setDim(!c.dim) }
-          .help(c.dim ? "DIM uit: terug naar het oude niveau" : "DIM: mix 20 dB zachter")
+          .help(c.dim ? "DIM off: back to the previous level" : "DIM: mix 20 dB quieter")
       }
-      FaderView(value: c.master.gain ?? -144, color: Color(hex: hex), label: "Mixvolume", dark: true, width: 120, height: fader) { db, final in
+      FaderView(value: c.master.gain ?? -144, color: Color(hex: hex), label: "Mix volume", dark: true, width: 120, height: fader) { db, final in
         c.setMaster(db, final: final)
       }
       LCD(text: FaderLaw.format(c.master.gain) + " dB", width: 90)
@@ -482,7 +482,7 @@ struct MasterStrip: View {
 
   private var eqSummary: String {
     let active = model.client.eq.values.filter { ($0.gain ?? 0) != 0 && $0.on != false }.count
-    return active == 0 ? "vlak" : "\(active) band\(active == 1 ? "" : "en") actief"
+    return active == 0 ? "flat" : "\(active) band\(active == 1 ? "" : "s") active"
   }
 }
 
@@ -503,9 +503,9 @@ struct RequestBanner: View {
           Text(r.text).bold()
           Spacer()
           if let a = r.aux, a != c.aux {
-            Button("Naar mix") { c.selectAux(a) }
+            Button("Go to Mix") { c.selectAux(a) }
           }
-          Button("Gezien") { c.ackRequest(r.id) }
+          Button("Seen") { c.ackRequest(r.id) }
             .keyboardShortcut(.defaultAction)
         }
       }
@@ -515,7 +515,7 @@ struct RequestBanner: View {
     .background(Theme.amber.opacity(0.12))
     .overlay(Rectangle().frame(height: 1).foregroundColor(Theme.amber.opacity(0.4)), alignment: .bottom)
     .accessibilityElement(children: .contain)
-    .accessibilityLabel("Verzoeken van muzikanten")
+    .accessibilityLabel("Requests from musicians")
   }
 }
 
@@ -533,7 +533,7 @@ struct ConnectState: View {
         if model.settings.source == .local, !model.process.isActive {
           Button("Start bridge") { model.startLocal() }.keyboardShortcut(.defaultAction)
         }
-        SettingsLink { Text("Instellingen…") }
+        SettingsLink { Text("Settings…") }
       }
       if model.client.conn == .connecting || model.process.phase == .starting { ProgressView().controlSize(.small) }
     }
@@ -549,24 +549,24 @@ struct ConnectState: View {
     let s = model.settings
     if s.source == .local {
       switch model.process.phase {
-      case .stopped: return "De lokale bridge staat uit"
-      case .starting: return "Bridge start…"
-      case .stopping: return "Bridge stopt…"
-      case .failed: return "De bridge is gestopt"
-      case .running: return "Verbinden met de bridge…"
+      case .stopped: return "The local bridge is off"
+      case .starting: return "Bridge starting…"
+      case .stopping: return "Bridge stopping…"
+      case .failed: return "The bridge has stopped"
+      case .running: return "Connecting to the bridge…"
       }
     }
-    return model.remoteURL == nil ? "Kies een bridge" : "Verbinden met \(s.remoteAddress)…"
+    return model.remoteURL == nil ? "Choose a bridge" : "Connecting to \(s.remoteAddress)…"
   }
 
   private var detail: String {
     let s = model.settings
     if s.source == .local {
       if case let .failed(reason) = model.process.phase { return reason }
-      if model.process.phase == .stopped { return "Start de bridge hier, of kies in Instellingen (⌘,) een bridge op het netwerk." }
-      return "LV1 \(s.lv1Host) · poort \(s.httpPort)"
+      if model.process.phase == .stopped { return "Start the bridge here, or choose a bridge on the network in Settings (⌘,)." }
+      return "LV1 \(s.lv1Host) · port \(s.httpPort)"
     }
-    return model.remoteURL == nil ? "Open Instellingen (⌘,) en kies een bridge die op het netwerk gevonden is." : "De bridge antwoordt nog niet."
+    return model.remoteURL == nil ? "Open Settings (⌘,) and choose a bridge found on the network." : "The bridge is not responding yet."
   }
 }
 
@@ -582,16 +582,16 @@ struct PinPrompt: View {
   var body: some View {
     VStack(spacing: 14) {
       Image(systemName: "lock").font(.system(size: 36)).foregroundColor(Theme.dim)
-      Text("Engineer-pincode").font(.title2.weight(.semibold))
-      Text("Deze bridge vraagt een pincode voor de engineer.").foregroundColor(Theme.dim)
+      Text("Engineer PIN").font(.title2.weight(.semibold))
+      Text("This bridge asks for an engineer PIN.").foregroundColor(Theme.dim)
       HStack {
-        SecureField("Pincode", text: $box.text)
+        SecureField("PIN", text: $box.text)
           .textFieldStyle(.roundedBorder)
           .frame(width: 160)
           .onSubmit { model.login(box.text) }
-        Button("Log in") { model.login(box.text) }.keyboardShortcut(.defaultAction)
+        Button("Log In") { model.login(box.text) }.keyboardShortcut(.defaultAction)
       }
-      if model.client.pinRejected { Text("Pincode klopt niet.").foregroundColor(Theme.red) }
+      if model.client.pinRejected { Text("Wrong PIN.").foregroundColor(Theme.red) }
     }
     .padding(40)
   }
@@ -606,15 +606,15 @@ struct StatusBar: View {
     let c = model.client
     HStack(spacing: 18) {
       if let s = c.console?.scene { Text("Scene: \(s.isEmpty ? "–" : s)") }
-      if c.conn == .open { Text("\(c.channels.count) kanalen") }
-      if let b = c.bridgeStatus { Text("\(b.clients) verbonden") }
+      if c.conn == .open { Text("\(c.channels.count) channels") }
+      if let b = c.bridgeStatus { Text("\(b.clients) connected") }
       if let name = c.shows.first(where: { $0.id == c.activeShow })?.name {
-        Text("Show: \(name)\(c.showDirty ? " (gewijzigd)" : "")")
+        Text("Show: \(name)\(c.showDirty ? " (changed)" : "")")
       }
       if let n = c.notice { Text(n).foregroundColor(Theme.green) }
       if let e = c.error { Text(e).foregroundColor(Theme.red) }
       Spacer()
-      Text("Fijn regelen: houd ⌥ ingedrukt · Mix: ⌘1–⌘9, ⌘[ ⌘] · rechtsklik voor meer")
+      Text("Fine adjust: hold ⌥ · Mix: ⌘1–⌘9, ⌘[ ⌘] · right-click for more")
     }
     .font(.system(size: 11))
     .foregroundColor(Theme.dim)

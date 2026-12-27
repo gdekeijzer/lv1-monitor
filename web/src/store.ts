@@ -117,7 +117,7 @@ function deviceName(): string {
   if (/Android/.test(ua)) return 'Android';
   if (/Mac/.test(ua)) return 'Mac';
   if (/Windows/.test(ua)) return 'Windows';
-  return 'Apparaat';
+  return 'Device';
 }
 
 function storedAux(key = AUX_KEY): number | undefined {
@@ -534,7 +534,7 @@ export class Bridge {
   setGain(ch: ChannelRef, gain: number, final = false, record = true) {
     const aux = this.state.aux;
     if (aux === undefined) return;
-    if (record) this.track(`gain:${chKey(ch)}`, this.channel(ch)?.gain, final, (before) => ({ label: this.channel(ch)?.name ?? 'kanaal', changes: [{ kind: 'gain', ch, before, after: gain }] }));
+    if (record) this.track(`gain:${chKey(ch)}`, this.channel(ch)?.gain, final, (before) => ({ label: this.channel(ch)?.name ?? 'channel', changes: [{ kind: 'gain', ch, before, after: gain }] }));
     this.patchChannel(ch, { gain });
     const key = `gain:${chKey(ch)}`;
     this.coalesced(key, { type: 'setSend', aux, ch: { type: ch.type, index: ch.index }, gain });
@@ -545,7 +545,7 @@ export class Bridge {
     if (this.state.aux === undefined) return;
     const was = this.channel(ch)?.on;
     if (record && was !== undefined && was !== on)
-      this.pushUndo({ label: `${this.channel(ch)?.name ?? 'kanaal'} ${on ? 'aan' : 'uit'}`, changes: [{ kind: 'on', ch, before: was, after: on }] });
+      this.pushUndo({ label: `${this.channel(ch)?.name ?? 'channel'} ${on ? 'on' : 'off'}`, changes: [{ kind: 'on', ch, before: was, after: on }] });
     this.patchChannel(ch, { on });
     this.raw({ type: 'setSend', aux: this.state.aux, ch: { type: ch.type, index: ch.index }, on });
   }
@@ -572,7 +572,7 @@ export class Bridge {
   setMute(muted: boolean, record = true) {
     if (this.state.aux === undefined) return;
     const was = !!this.state.master.muted;
-    if (record && was !== muted) this.pushUndo({ label: muted ? 'mute' : 'mute uit', changes: [{ kind: 'mute', before: was, after: muted }] });
+    if (record && was !== muted) this.pushUndo({ label: muted ? 'mute' : 'mute off', changes: [{ kind: 'mute', before: was, after: muted }] });
     this.set({ master: { ...this.state.master, muted } });
     this.raw({ type: 'setMaster', aux: this.state.aux, muted });
   }
@@ -602,7 +602,7 @@ export class Bridge {
     if (final) {
       const b = this.gesture.get(gk)?.before;
       this.gesture.delete(gk);
-      if (Array.isArray(b) && g) this.pushUndo({ label: `groep ${g.name}`, changes: [{ kind: 'group', before: b }] });
+      if (Array.isArray(b) && g) this.pushUndo({ label: `group ${g.name}`, changes: [{ kind: 'group', before: b }] });
     }
     this.set({ groups: this.state.groups.map((g) => (g.id === id ? { ...g, position: value } : g)) });
     const key = `group:${id}`;
@@ -683,7 +683,7 @@ export class Bridge {
     const last = this.undoSteps[this.undoSteps.length - 1];
     this.set({ undo: { count: this.undoSteps.length, label: last?.label } });
     clearTimeout(this.noticeTimer);
-    this.set({ notice: skipped ? `Niet teruggezet: ${step.label} is intussen door iemand anders veranderd` : `Ongedaan: ${step.label}` });
+    this.set({ notice: skipped ? `Not undone: ${step.label} was changed by someone else in the meantime` : `Undone: ${step.label}` });
     this.noticeTimer = setTimeout(() => this.set({ notice: undefined }), 3000);
   }
 

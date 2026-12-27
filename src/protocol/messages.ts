@@ -146,7 +146,7 @@ export class ParseError extends Error {}
 const num = (a: OscArg | undefined): number => {
   if (typeof a === 'number') return a;
   if (typeof a === 'bigint') return Number(a);
-  throw new ParseError(`verwacht getal, kreeg ${String(a)}`);
+  throw new ParseError(`expected number, got ${String(a)}`);
 };
 /**
  * Doubles van de LV1 zijn vaak net niet rond (0.30000000000000004, 5.55e-17). De LV1 meldt
@@ -158,12 +158,12 @@ const dbl = (a: OscArg | undefined): number => {
 };
 const str = (a: OscArg | undefined): string => {
   if (typeof a === 'string') return a;
-  throw new ParseError(`verwacht string, kreeg ${String(a)}`);
+  throw new ParseError(`expected string, got ${String(a)}`);
 };
 const bool = (a: OscArg | undefined): boolean => {
   if (typeof a === 'boolean') return a;
   if (typeof a === 'number') return a !== 0;
-  throw new ParseError(`verwacht bool, kreeg ${String(a)}`);
+  throw new ParseError(`expected bool, got ${String(a)}`);
 };
 
 /** Herhalende blokken van `size` argumenten na `start` argumenten kop. */

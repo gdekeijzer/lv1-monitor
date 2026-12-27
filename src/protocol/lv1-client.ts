@@ -135,7 +135,7 @@ export class Lv1Client extends EventEmitter<Lv1ClientEvents> {
 
   /** Start verbinden; herverbindt daarna zelf tot close(). Resolvet bij de eerste 'ready'. */
   start(): Promise<MixSnapshot> {
-    if (this.closed) return Promise.reject(new Error('client is gesloten'));
+    if (this.closed) return Promise.reject(new Error('client is closed'));
     const ready = new Promise<MixSnapshot>((resolve, reject) => {
       const onReady = (s: MixSnapshot) => {
         this.off('status', onStatus);
@@ -144,7 +144,7 @@ export class Lv1Client extends EventEmitter<Lv1ClientEvents> {
       const onStatus = (s: Lv1Status) => {
         if (s === 'closed') {
           this.off('ready', onReady);
-          reject(new Error('gesloten voor de verbinding klaar was'));
+          reject(new Error('closed before the connection was ready'));
         }
       };
       this.once('ready', onReady);
@@ -167,7 +167,7 @@ export class Lv1Client extends EventEmitter<Lv1ClientEvents> {
     const discover = this.opts.discover;
     if (this.port === undefined || (this.connectFailed && discover)) {
       if (!discover) {
-        if (this.port === undefined) throw new Error('geen poort en discover staat uit');
+        if (this.port === undefined) throw new Error('no port given and discovery is off');
       } else {
         this.setStatus('discovering');
         this.scanAbort = new AbortController();
@@ -178,11 +178,11 @@ export class Lv1Client extends EventEmitter<Lv1ClientEvents> {
         });
         if (this.closed) return;
         if (found === undefined) {
-          this.log(`geen LV1 gevonden op ${this.opts.host}`);
-          return this.scheduleReconnect('geen LV1 gevonden');
+          this.log(`no LV1 found at ${this.opts.host}`);
+          return this.scheduleReconnect('no LV1 found');
         }
         if (found !== this.port) {
-          this.log(`LV1 gevonden op poort ${found}`);
+          this.log(`LV1 found on port ${found}`);
           this.port = found;
           this.emit('port', found);
         }
@@ -199,7 +199,7 @@ export class Lv1Client extends EventEmitter<Lv1ClientEvents> {
     const sock = net.connect({ host: this.opts.host, port, noDelay: true });
     this.sock = sock;
     sock.setKeepAlive(true, 1000);
-    const connectTimer = this.timer(() => sock.destroy(new Error('verbinden duurt te lang')), this.opts.connectTimeoutMs);
+    const connectTimer = this.timer(() => sock.destroy(new Error('connecting timed out')), this.opts.connectTimeoutMs);
 
     sock.once('connect', () => {
       clearTimeout(connectTimer);
@@ -212,16 +212,16 @@ export class Lv1Client extends EventEmitter<Lv1ClientEvents> {
       this.write(build.handshake());
       this.pingTimer = setInterval(() => this.tick(), this.opts.pingIntervalMs);
       this.syncTimer = this.timer(() => {
-        if (this._status !== 'ready') sock.destroy(new Error('handshake/beginstand niet op tijd'));
+        if (this._status !== 'ready') sock.destroy(new Error('handshake/initial state timed out'));
       }, this.opts.syncTimeoutMs);
     });
     sock.on('data', (chunk) => this.onData(chunk));
-    sock.on('error', (err) => this.log(`socketfout: ${err.message}`));
+    sock.on('error', (err) => this.log(`socket error: ${err.message}`));
     sock.once('close', () => {
       if (this.sock !== sock) return;
       if (!connected) this.connectFailed = true;
       this.teardown();
-      if (!this.closed) this.scheduleReconnect('verbinding weg');
+      if (!this.closed) this.scheduleReconnect('connection lost');
     });
   }
 
@@ -248,14 +248,14 @@ export class Lv1Client extends EventEmitter<Lv1ClientEvents> {
   private scheduleReconnect(reason: string) {
     const delay = Math.min(this.opts.reconnectMaxMs, this.opts.reconnectMinMs * 2 ** Math.min(this.attempt, 10));
     this.attempt++;
-    this.setStatus('reconnecting', `${reason}; opnieuw over ${delay} ms`);
+    this.setStatus('reconnecting', `${reason}; retrying in ${delay} ms`);
     clearTimeout(this.reconnectTimer);
     this.reconnectTimer = setTimeout(() => void this.connect(), delay);
   }
 
   private tick() {
     if (Date.now() - this.lastRx > this.opts.silenceTimeoutMs) {
-      this.log(`${this.opts.silenceTimeoutMs} ms niets van de LV1 gehoord`);
+      this.log(`nothing heard from the LV1 for ${this.opts.silenceTimeoutMs} ms`);
       this.sock?.destroy();
       return;
     }
@@ -273,7 +273,7 @@ export class Lv1Client extends EventEmitter<Lv1ClientEvents> {
         msg = decodeOsc(f.osc);
         ev = parseLv1(msg);
       } catch (err) {
-        this.log(`onleesbaar bericht: ${(err as Error).message}`);
+        this.log(`unreadable message: ${(err as Error).message}`);
         continue;
       }
       this.emit('rx', msg, ev);
@@ -288,7 +288,7 @@ export class Lv1Client extends EventEmitter<Lv1ClientEvents> {
         return;
       case 'handshake':
         if (!ev.ok) {
-          this.log('LV1 weigerde de handshake');
+          this.log('LV1 refused the handshake');
           this.sock?.destroy();
           return;
         }

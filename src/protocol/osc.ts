@@ -34,7 +34,7 @@ function writeString(buf: Buffer, offset: number, s: string): number {
 
 function readString(buf: Uint8Array, offset: number): [string, number] {
   const end = buf.indexOf(0, offset);
-  if (end < 0) throw new OscError(`onafgesloten string op offset ${offset}`);
+  if (end < 0) throw new OscError(`unterminated string at offset ${offset}`);
   const s = textDecoder.decode(buf.subarray(offset, end));
   // Na de nul nog opvullen tot een veelvoud van 4 (gerekend vanaf het begin van het bericht).
   return [s, pad4(end + 1)];
@@ -57,14 +57,14 @@ function argSize(t: string, a: OscArg): number {
     case 'N':
       return 0;
     default:
-      throw new OscError(`onbekend typetag '${t}'`);
+      throw new OscError(`unknown type tag '${t}'`);
   }
 }
 
 /** Codeert één OSC-bericht. `types` en `args` moeten één-op-één overeenkomen (T/F/N tellen ook als arg). */
 export function encodeOsc(address: string, types = '', args: readonly OscArg[] = []): Buffer {
   if (types.length !== args.length) {
-    throw new OscError(`${address}: ${types.length} typetags maar ${args.length} argumenten`);
+    throw new OscError(`${address}: ${types.length} type tags but ${args.length} arguments`);
   }
   let size = encodedStringLength(address) + encodedStringLength(',' + types);
   for (let i = 0; i < types.length; i++) size += argSize(types[i]!, args[i]!);
@@ -103,10 +103,10 @@ export function encodeOsc(address: string, types = '', args: readonly OscArg[] =
         break;
       }
       case 'T':
-        if (a !== true) throw new OscError(`${address}: tag T verwacht true`);
+        if (a !== true) throw new OscError(`${address}: tag T expects true`);
         break;
       case 'F':
-        if (a !== false) throw new OscError(`${address}: tag F verwacht false`);
+        if (a !== false) throw new OscError(`${address}: tag F expects false`);
         break;
       case 'N':
         break;
@@ -119,16 +119,16 @@ export function encodeOsc(address: string, types = '', args: readonly OscArg[] =
 export function decodeOsc(data: Uint8Array): OscMessage {
   const buf = Buffer.isBuffer(data) ? data : Buffer.from(data.buffer, data.byteOffset, data.byteLength);
   const [address, afterAddr] = readString(buf, 0);
-  if (!address.startsWith('/')) throw new OscError(`ongeldig adres '${address}'`);
+  if (!address.startsWith('/')) throw new OscError(`invalid address '${address}'`);
   if (afterAddr >= buf.length) return { address, types: '', args: [] };
 
   const [tagString, start] = readString(buf, afterAddr);
-  if (!tagString.startsWith(',')) throw new OscError(`${address}: typetags zonder komma`);
+  if (!tagString.startsWith(',')) throw new OscError(`${address}: type tags without comma`);
   const types = tagString.slice(1);
   const args: OscArg[] = [];
   let o = start;
   const need = (n: number, t: string) => {
-    if (o + n > buf.length) throw new OscError(`${address}: te weinig data voor '${t}' op offset ${o}`);
+    if (o + n > buf.length) throw new OscError(`${address}: not enough data for '${t}' at offset ${o}`);
   };
   for (const t of types) {
     switch (t) {
@@ -161,7 +161,7 @@ export function decodeOsc(data: Uint8Array): OscMessage {
       case 'b': {
         need(4, t);
         const n = buf.readInt32BE(o);
-        if (n < 0) throw new OscError(`${address}: negatieve bloblengte`);
+        if (n < 0) throw new OscError(`${address}: negative blob length`);
         need(4 + n, t);
         args.push(new Uint8Array(buf.subarray(o + 4, o + 4 + n)));
         o += 4 + pad4(n);
@@ -177,7 +177,7 @@ export function decodeOsc(data: Uint8Array): OscMessage {
         args.push(null);
         break;
       default:
-        throw new OscError(`${address}: onbekend typetag '${t}'`);
+        throw new OscError(`${address}: unknown type tag '${t}'`);
     }
   }
   return { address, types, args };

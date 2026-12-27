@@ -90,7 +90,7 @@ export class BridgeService extends EventEmitter<{ log: [LogEntry]; stopped: [] }
       try {
         this.tls = ensureTls(join(o.dataDir, 'tls'), localIdentity(o.tlsHosts ?? []), (l) => this.log(l));
       } catch (err) {
-        this.log(`let op: HTTPS uit, certificaat maken mislukt (${(err as Error).message.split('\n')[0]})`);
+        this.log(`warning: HTTPS off, creating the certificate failed (${(err as Error).message.split('\n')[0]})`);
       }
     }
 
@@ -126,7 +126,7 @@ export class BridgeService extends EventEmitter<{ log: [LogEntry]; stopped: [] }
     });
     pool.on('status', (aux, s, det) => this.log(`[aux ${aux}] ${s}${det ? ` (${det})` : ''}`));
     pool.on('ready', (aux, snap) =>
-      this.log(`[aux ${aux}] klaar: ${snap.version} · "${snap.aux?.name}" · ${snap.channels.length} kanalen · scene "${snap.sceneName}"`),
+      this.log(`[aux ${aux}] ready: ${snap.version} · "${snap.aux?.name}" · ${snap.channels.length} channels · scene "${snap.sceneName}"`),
     );
 
     const httpPort = await server.listen();
@@ -134,13 +134,13 @@ export class BridgeService extends EventEmitter<{ log: [LogEntry]; stopped: [] }
     this.server = server;
     this.startedAt = Date.now();
     this.log(
-      `bridge luistert op :${httpPort} (app /, admin /admin${server.webRoot ? '' : ' — geen app gebouwd: npm run web:build'}) · LV1 ${lv1}${o.lv1Port ? `:${o.lv1Port}` : ' (poort zoeken)'}`,
+      `bridge listening on :${httpPort} (app /, admin /admin${server.webRoot ? '' : ' — app not built: npm run web:build'}) · LV1 ${lv1}${o.lv1Port ? `:${o.lv1Port}` : ' (finding port)'}`,
     );
     if (server.httpsPort) {
       const ip = this.tls?.ips.find((x) => x !== '127.0.0.1') ?? 'localhost';
-      this.log(`https op :${server.httpsPort} · telefoons instellen: http://${ip}:${httpPort}/setup`);
+      this.log(`https on :${server.httpsPort} · set up phones: http://${ip}:${httpPort}/setup`);
     }
-    if (!o.engineerPin) this.log('let op: geen engineer-pincode; iedereen op het netwerk mag alles');
+    if (!o.engineerPin) this.log('warning: no engineer PIN; anyone on the network has full access');
     pool.start();
 
     if (o.advertise !== false) {
@@ -151,9 +151,9 @@ export class BridgeService extends EventEmitter<{ log: [LogEntry]; stopped: [] }
           txt: { v: BRIDGE_VERSION, https: String(server.httpsPort ?? ''), pin: o.engineerPin ? '1' : '0' },
         });
         await this.mdns.start();
-        this.log(`op het netwerk bekend als "${this.name}"`);
+        this.log(`announced on the network as "${this.name}"`);
       } catch (err) {
-        this.log(`let op: bekendmaken op het netwerk mislukt (${(err as Error).message})`);
+        this.log(`warning: announcing on the network failed (${(err as Error).message})`);
       }
     }
     return this.status();
@@ -166,7 +166,7 @@ export class BridgeService extends EventEmitter<{ log: [LogEntry]; stopped: [] }
     await mdns?.stop();
     pool?.close();
     await server.close();
-    this.log('bridge gestopt');
+    this.log('bridge stopped');
     this.emit('stopped');
   }
 

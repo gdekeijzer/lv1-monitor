@@ -49,12 +49,12 @@ final class BridgeProcess {
   func start(_ c: Config) {
     guard !isActive, phase != .stopping else { return }
     guard let node = nodeURL() else {
-      phase = .failed("Node.js niet gevonden.")
+      phase = .failed("Node.js not found.")
       return
     }
     guard let script = Self.resource("bridge/main.mjs"), FileManager.default.fileExists(atPath: script.path),
           let web = Self.resource("bridge/web") else {
-      phase = .failed("De bridge zit niet in deze app. Bouw de app met `npm run mac`.")
+      phase = .failed("The bridge is missing from this app. Build the app with `npm run mac`.")
       return
     }
     try? FileManager.default.createDirectory(at: c.dataDir, withIntermediateDirectories: true)
@@ -92,7 +92,7 @@ final class BridgeProcess {
       Task { @MainActor in self?.ended(code) }
     }
 
-    append("— bridge starten: LV1 \(c.lv1Host), poort \(c.httpPort) —")
+    append("— starting bridge: LV1 \(c.lv1Host), port \(c.httpPort) —")
     buffer = Data()
     phase = .starting
     startedAt = Date()
@@ -136,7 +136,7 @@ final class BridgeProcess {
     let line = raw.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !line.isEmpty else { return }
     append(line)
-    if phase == .starting, line.contains("luistert op") { phase = .running }
+    if phase == .starting, line.contains("listening on") { phase = .running }
   }
 
   private func append(_ line: String) {
@@ -153,10 +153,10 @@ final class BridgeProcess {
     startedAt = nil
     if wanted || code == 0 {
       phase = .stopped
-      append("— bridge gestopt —")
+      append("— bridge stopped —")
     } else {
-      let reason = lines.last(where: { $0.contains("in gebruik") || $0.lowercased().contains("error") || $0.contains("fout") })
-      phase = .failed(reason ?? "De bridge is gestopt (code \(code)).")
+      let reason = lines.last(where: { $0.contains("already in use") || $0.lowercased().contains("error") || $0.contains("failed") })
+      phase = .failed(reason ?? "The bridge stopped (code \(code)).")
     }
     onExit?(!wanted && code != 0)
     let callbacks = whenStopped

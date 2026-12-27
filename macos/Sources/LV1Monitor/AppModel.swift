@@ -8,8 +8,8 @@ enum BridgeSource: String { case local, network }
 enum MainTab: String, CaseIterable, Identifiable {
   case mixer = "Mixer"
   case shows = "Shows"
-  case profiles = "Profielen"
-  case devices = "Telefoons"
+  case profiles = "Profiles"
+  case devices = "Phones"
   case bridge = "Bridge"
   var id: String { rawValue }
 }
@@ -55,7 +55,7 @@ func confirm(_ title: String, _ message: String = "", ok: String = "OK", destruc
   alert.messageText = title
   alert.informativeText = message
   alert.addButton(withTitle: ok)
-  alert.addButton(withTitle: "Annuleer")
+  alert.addButton(withTitle: "Cancel")
   if destructive { alert.buttons.first?.hasDestructiveAction = true }
   return alert.runModal() == .alertFirstButtonReturn
 }
@@ -144,7 +144,7 @@ final class AppModel {
   }
 
   func deleteGroup(_ g: GroupState) {
-    guard confirm("Groep \"\(g.name)\" verwijderen?", "De kanalen zelf blijven staan.", ok: "Verwijder", destructive: true) else { return }
+    guard confirm("Delete group \"\(g.name)\"?", "The channels themselves are not affected.", ok: "Delete", destructive: true) else { return }
     client.deleteGroup(g.id)
     if selectedGroup == g.id { selectedGroup = nil }
     groupDraft = nil

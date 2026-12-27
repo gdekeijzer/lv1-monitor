@@ -36,8 +36,8 @@ export class LogBuffer extends EventEmitter<{ entry: [LogEntry] }> {
 
 /** Grof niveau uit de tekst, zodat bestaande logregels niet allemaal aangepast hoeven. */
 function guessLevel(line: string): LogLevel {
-  if (/fout|error|mislukt|afgebroken|kapot/i.test(line)) return 'error';
-  if (/let op|waarschuw|verkeerde|closed|disconnect|herverbind|reconnect|niet verbonden/i.test(line)) return 'warn';
+  if (/error|failed|aborted/i.test(line)) return 'error';
+  if (/warning|wrong|closed|disconnect|reconnect|retrying|not connected/i.test(line)) return 'warn';
   return 'info';
 }
 

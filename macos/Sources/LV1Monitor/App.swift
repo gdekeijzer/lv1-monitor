@@ -13,7 +13,7 @@ struct LV1MonitorApp: App {
     .defaultSize(width: 1280, height: 720)
     .commands { AppCommands(model: model) }
 
-    Window("Bridge-log", id: "log") {
+    Window("Bridge Log", id: "log") {
       LogView(model: model)
     }
     .defaultSize(width: 760, height: 440)
@@ -51,12 +51,12 @@ struct AppCommands: Commands {
 
   var body: some Commands {
     CommandGroup(replacing: .newItem) {
-      Button("Nieuwe groep…") { model.tab = .mixer; model.newGroup() }
+      Button("New Group…") { model.tab = .mixer; model.newGroup() }
         .keyboardShortcut("n", modifiers: .command)
         .disabled(model.client.aux == nil)
     }
     CommandGroup(before: .toolbar) {
-      Toggle("Alleen kanalen die aan staan", isOn: Binding(get: { model.settings.hideOff }, set: { model.settings.hideOff = $0 }))
+      Toggle("Only Channels That Are On", isOn: Binding(get: { model.settings.hideOff }, set: { model.settings.hideOff = $0 }))
         .keyboardShortcut("o", modifiers: [.command, .shift])
       Divider()
       ForEach(Array(MainTab.allCases.enumerated()), id: \.element) { i, t in
@@ -66,9 +66,9 @@ struct AppCommands: Commands {
       Divider()
     }
     CommandGroup(after: .appSettings) {
-      Button(model.process.isActive ? "Stop lokale bridge" : "Start lokale bridge") { model.toggleLocal() }
+      Button(model.process.isActive ? "Stop Local Bridge" : "Start Local Bridge") { model.toggleLocal() }
         .keyboardShortcut("b", modifiers: [.command, .shift])
-      Button("Toon log") { openWindow(id: "log") }
+      Button("Show Log") { openWindow(id: "log") }
         .keyboardShortcut("l", modifiers: [.command, .option])
     }
     CommandMenu("Mix") {
@@ -78,27 +78,27 @@ struct AppCommands: Commands {
           .keyboardShortcut(KeyEquivalent(Character(String(i + 1))), modifiers: .command)
       }
       if !auxes.isEmpty { Divider() }
-      Button("Vorige mix") { model.client.stepAux(-1) }
+      Button("Previous Mix") { model.client.stepAux(-1) }
         .keyboardShortcut("[", modifiers: .command)
         .disabled(auxes.isEmpty)
-      Button("Volgende mix") { model.client.stepAux(1) }
+      Button("Next Mix") { model.client.stepAux(1) }
         .keyboardShortcut("]", modifiers: .command)
         .disabled(auxes.isEmpty)
       Divider()
       Button("EQ…") { model.tab = .mixer; model.showEq.toggle() }
         .keyboardShortcut("e", modifiers: .command)
         .disabled(model.client.aux == nil)
-      Button("Naam en kleur…") { if let a = model.currentAux { model.mixLabelDraft = MixLabelDraft(a) } }
+      Button("Name and Color…") { if let a = model.currentAux { model.mixLabelDraft = MixLabelDraft(a) } }
         .disabled(model.client.aux == nil)
-      Button((model.client.master.muted ?? false) ? "Mute uit" : "Mute mix") {
+      Button((model.client.master.muted ?? false) ? "Unmute Mix" : "Mute Mix") {
         model.client.setMute(!(model.client.master.muted ?? false))
       }
       .keyboardShortcut("m", modifiers: [.command, .shift])
       .disabled(model.client.aux == nil)
       Divider()
-      Button("Open admin in de browser") { model.openAdmin() }
+      Button("Open Admin in the Browser") { model.openAdmin() }
         .keyboardShortcut("a", modifiers: [.command, .shift])
-      Button("Open monitor-app") { model.openMonitor() }
+      Button("Open Monitor App") { model.openMonitor() }
     }
   }
 }

@@ -24,7 +24,7 @@ function readForm() {
 function duration(sec) {
   if (sec < 60) return `${sec} s`;
   const m = Math.floor(sec / 60);
-  return m < 60 ? `${m} min` : `${Math.floor(m / 60)} u ${m % 60} min`;
+  return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`;
 }
 
 function adminUrl(host, port) {
@@ -47,12 +47,12 @@ function render(st) {
   $('lv1-led').className = `led ${ready ? 'ok' : 'warn'}`;
   $('lv1-text').textContent = `${st.lv1}${lv1?.port ? `:${lv1.port}` : ''}`;
   $('lv1-detail').textContent = ready
-    ? `verbonden · ${lv1.version ?? ''}${lv1.scene ? ` · scene "${lv1.scene}"` : ''}`
-    : `${lv1?.status ?? 'starten'}${st.lv1Port ? '' : ' · poort zoeken'}`;
+    ? `connected · ${lv1.version ?? ''}${lv1.scene ? ` · scene "${lv1.scene}"` : ''}`
+    : `${lv1?.status ?? 'starting'}${st.lv1Port ? '' : ' · finding port'}`;
   $('bridge-text').textContent = st.name;
   $('bridge-detail').textContent =
-    `HTTP :${st.httpPort}${st.httpsPort ? ` · HTTPS :${st.httpsPort}` : ''} · ${st.pinRequired ? 'met pincode' : 'zonder pincode'}` +
-    (d ? ` · ${d.clients} verbonden · ${d.auxes.length} mix${d.auxes.length === 1 ? '' : 'en'} open · ${duration(d.uptimeSec)}` : '');
+    `HTTP :${st.httpPort}${st.httpsPort ? ` · HTTPS :${st.httpsPort}` : ''} · ${st.pinRequired ? 'with PIN' : 'no PIN'}` +
+    (d ? ` · ${d.clients} connected · ${d.auxes.length} mix${d.auxes.length === 1 ? '' : 'es'} open · ${duration(d.uptimeSec)}` : '');
 }
 
 function addLog(e) {
@@ -79,7 +79,7 @@ $('start-form').addEventListener('submit', async (ev) => {
   ev.preventDefault();
   showError('local-error', '');
   $('start').disabled = true;
-  $('start').textContent = 'Starten…';
+  $('start').textContent = 'Starting…';
   try {
     $('log').textContent = '';
     render(await api.start(readForm()));
@@ -88,12 +88,12 @@ $('start-form').addEventListener('submit', async (ev) => {
     showError('local-error', err.message);
   } finally {
     $('start').disabled = false;
-    $('start').textContent = 'Bridge starten';
+    $('start').textContent = 'Start bridge';
   }
 });
 
 $('stop').addEventListener('click', async () => {
-  if (!confirm('Bridge stoppen? Telefoons verliezen de verbinding.')) return;
+  if (!confirm('Stop the bridge? Phones will lose their connection.')) return;
   render(await api.stop());
 });
 
@@ -104,10 +104,10 @@ $('open-local').addEventListener('click', () => {
 $('find').addEventListener('click', async () => {
   const host = $('lv1').value.trim();
   if (!host) return;
-  $('find-result').textContent = 'Zoeken naar de LV1…';
+  $('find-result').textContent = 'Looking for the LV1…';
   try {
     const port = await api.findLv1(host);
-    $('find-result').textContent = port ? `LV1 gevonden op poort ${port}.` : 'Geen LV1 gevonden op dit adres. Staat eMotion LV1 aan?';
+    $('find-result').textContent = port ? `LV1 found on port ${port}.` : 'No LV1 found at this address. Is eMotion LV1 running?';
   } catch (err) {
     $('find-result').textContent = String(err.message);
   }
@@ -129,7 +129,7 @@ async function browse() {
   if (!list.length) {
     const li = document.createElement('li');
     li.className = 'hint';
-    li.textContent = 'Geen bridges gevonden. Vul hieronder een adres in.';
+    li.textContent = 'No bridges found. Enter an address below.';
     ul.appendChild(li);
   }
   for (const b of list) {
@@ -139,10 +139,10 @@ async function browse() {
     name.textContent = b.name;
     const sub = document.createElement('small');
     const local = lastStatus?.running && lastStatus.httpPort === b.port && b.txt && lastStatus.name === b.name;
-    sub.textContent = `${b.address}:${b.port}${b.txt?.v ? ` · versie ${b.txt.v}` : ''}${b.txt?.pin === '1' ? ' · pincode' : ''}${local ? ' · deze computer' : ''}`;
+    sub.textContent = `${b.address}:${b.port}${b.txt?.v ? ` · version ${b.txt.v}` : ''}${b.txt?.pin === '1' ? ' · PIN' : ''}${local ? ' · this computer' : ''}`;
     info.append(name, sub);
     const btn = document.createElement('button');
-    btn.textContent = 'Verbinden';
+    btn.textContent = 'Connect';
     btn.addEventListener('click', () => connect(`${b.address}:${b.port}`));
     li.append(info, btn);
     ul.appendChild(li);
@@ -152,14 +152,14 @@ async function browse() {
 async function connect(addr) {
   showError('remote-error', '');
   const m = /^\s*([^\s:/]+)(?::(\d+))?\s*$/.exec(addr);
-  if (!m) return showError('remote-error', 'Vul een adres in als 192.168.8.20:8080.');
+  if (!m) return showError('remote-error', 'Enter an address like 192.168.8.20:8080.');
   const url = adminUrl(m[1], m[2] ?? '8080');
   try {
     // Eerst kijken of daar een bridge antwoordt, dan pas wisselen.
     const res = await fetch(url.replace(/\/admin$/, '/health'), { signal: AbortSignal.timeout(2500) });
     if (!res.ok) throw new Error();
   } catch {
-    return showError('remote-error', `Geen bridge bereikbaar op ${m[1]}:${m[2] ?? '8080'}.`);
+    return showError('remote-error', `No bridge reachable at ${m[1]}:${m[2] ?? '8080'}.`);
   }
   await api.setSettings({ remote: `${m[1]}:${m[2] ?? '8080'}` });
   api.open(url);

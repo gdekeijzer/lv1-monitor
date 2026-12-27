@@ -78,7 +78,7 @@ export function ensureTls(dir: string, want: { names: string[]; ips: string[] },
     chmodSync(p('ca.key'), 0o600);
     writeFileSync(p('ca-names.json'), JSON.stringify(want.names.filter((n) => !caPermits(n))));
     rmSync(p('server.crt'), { force: true }); // nieuwe CA: ook een nieuw servercertificaat
-    log(`TLS: nieuwe CA "${caName}" gemaakt in ${dir}; installeer die op elke telefoon (zie /setup)`);
+    log(`TLS: created new CA "${caName}" in ${dir}; install it on every phone (see /setup)`);
   }
 
   const caPem = readFileSync(p('ca.crt'), 'utf8');
@@ -94,7 +94,7 @@ export function ensureTls(dir: string, want: { names: string[]; ips: string[] },
   const names = want.names.filter((n) => caPermits(n) || caExtra.includes(n));
   const ips = want.ips.filter(isPrivateIp);
   const skipped = [...want.names.filter((n) => !names.includes(n)), ...want.ips.filter((ip) => !ips.includes(ip))];
-  if (skipped.length) log(`TLS: ${skipped.join(', ')} valt buiten de CA (alleen lokale namen en privé-adressen); overgeslagen`);
+  if (skipped.length) log(`TLS: ${skipped.join(', ')} is outside the CA (local names and private addresses only); skipped`);
   want = { names, ips };
 
   if (!serverCertOk(p('server.crt'), p('server.key'), ca, want)) {
@@ -119,7 +119,7 @@ export function ensureTls(dir: string, want: { names: string[]; ips: string[] },
       dir,
     );
     rmSync(p('server.csr'), { force: true });
-    log(`TLS: servercertificaat voor ${[...want.names, ...want.ips].join(', ')}`);
+    log(`TLS: server certificate for ${[...want.names, ...want.ips].join(', ')}`);
   }
 
   return {
@@ -200,7 +200,7 @@ ${b64}			</data>
 		</dict>
 	</array>
 	<key>PayloadDescription</key>
-	<string>Vertrouwt de bridge van LV1 Monitor, zodat de app via HTTPS werkt.</string>
+	<string>Trusts the LV1 Monitor bridge, so the app works over HTTPS.</string>
 	<key>PayloadDisplayName</key>
 	<string>LV1 Monitor</string>
 	<key>PayloadIdentifier</key>

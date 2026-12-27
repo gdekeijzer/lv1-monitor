@@ -215,16 +215,16 @@ test('fouten komen terug met req', async (t) => {
   const c = await connect();
   await c.next('hello');
   const e1 = await c.request({ type: 'setSend', aux: 2, ch: { type: 0, index: 0 }, gain: 0 });
-  assert.deepEqual(e1.type === 'error' && e1.message, 'niet geabonneerd op aux 2');
+  assert.deepEqual(e1.type === 'error' && e1.message, 'not subscribed to aux 2');
   await subscribed(c, 0);
   const e2 = await c.request({ type: 'setSend', aux: 0, ch: { type: 0 }, gain: 0 });
   assert.equal(e2.type, 'error');
   const e3 = await c.request({ type: 'setGroup', aux: 0, id: 'bestaat-niet', value: 1 });
-  assert.equal(e3.type === 'error' && e3.message, "onbekende groep 'bestaat-niet'");
+  assert.equal(e3.type === 'error' && e3.message, "unknown group 'bestaat-niet'");
   const e4 = await c.request({ type: 'kaas' });
   assert.equal(e4.type, 'error');
   c.ws.send('{kapot');
-  const e5 = await c.next('error', (m) => m.message === 'ongeldige JSON');
+  const e5 = await c.next('error', (m) => m.message === 'invalid JSON');
   assert.equal(e5.req, undefined);
 });
 
@@ -273,9 +273,9 @@ test('engineer-pincode: muzikant mag geen groepen beheren, engineer wel', async 
   const members = [{ type: 0, index: 0 }];
 
   const refused = await c.request({ type: 'defineGroup', aux: 0, group: { name: 'Drums', members } });
-  assert.equal(refused.type === 'error' && refused.message, 'alleen de engineer mag dit');
+  assert.equal(refused.type === 'error' && refused.message, 'only the engineer can do this');
   const wrong = await c.request({ type: 'login', pin: '0000' });
-  assert.equal(wrong.type === 'error' && wrong.message, 'verkeerde pincode');
+  assert.equal(wrong.type === 'error' && wrong.message, 'wrong PIN');
 
   assert.equal((await c.request({ type: 'login', pin: '4711' })).type, 'ack');
   await c.next('role', (m) => m.role === 'engineer');
@@ -305,7 +305,7 @@ test('muzikant vast aan één aux: eerste keuze telt, engineer wisselt', async (
   const m = await connect();
   await m.next('hello');
   const anon = await m.request({ type: 'subscribe', aux: 0 });
-  assert.equal(anon.type === 'error' && anon.message, 'meld dit apparaat eerst aan (identify)');
+  assert.equal(anon.type === 'error' && anon.message, 'identify this device first');
 
   m.send({ type: 'identify', device: 'phone-aaaa-1', name: '  iPhone   Jan ' });
   const d0 = await m.next('device');
@@ -314,7 +314,7 @@ test('muzikant vast aan één aux: eerste keuze telt, engineer wisselt', async (
   const d1 = await m.next('device', (x) => x.aux === 0);
   assert.equal(d1.locked, true);
   const other = await m.request({ type: 'subscribe', aux: 1 });
-  assert.match(other.type === 'error' ? other.message : '', /hoort bij "BASS"/);
+  assert.match(other.type === 'error' ? other.message : '', /belongs to "BASS"/);
 
   // Engineer ziet het apparaat en zet het om naar aux 1.
   const e = await connect();
@@ -334,7 +334,7 @@ test('muzikant vast aan één aux: eerste keuze telt, engineer wisselt', async (
   assert.deepEqual([moved.name, moved.locked], ['Jan (gitaar)', true]);
   // Het oude abonnement is vervallen: aux 0 bedienen mag niet meer.
   const stale = await m.request({ type: 'setMaster', aux: 0, gain: -3 });
-  assert.equal(stale.type === 'error' && stale.message, 'niet geabonneerd op aux 0');
+  assert.equal(stale.type === 'error' && stale.message, 'not subscribed to aux 0');
   await subscribed(m, 1);
 
   // Losmaken: dan mag hij zelf weer kiezen (en zit daarna aan de nieuwe vast).
@@ -346,7 +346,7 @@ test('muzikant vast aan één aux: eerste keuze telt, engineer wisselt', async (
 
   // Muzikant mag de lijst niet zien of wijzigen.
   const denied = await m.request({ type: 'setDevice', device: 'phone-aaaa-1', aux: null });
-  assert.equal(denied.type === 'error' && denied.message, 'alleen de engineer mag dit');
+  assert.equal(denied.type === 'error' && denied.message, 'only the engineer can do this');
 
   // Koppeling blijft bewaard.
   const saved = JSON.parse(readFileSync(file, 'utf8')) as { id: string; aux: number | null; name: string }[];
@@ -390,7 +390,7 @@ test('shows: groepen en koppelingen bewaren en terugzetten', async (t) => {
 
   await e.request({ type: 'defineGroup', aux: 0, group: { name: 'Drums', members: [kick, snare] } });
   const unnamed = await e.request({ type: 'saveShow' });
-  assert.equal(unnamed.type === 'error' && unnamed.message, 'een nieuwe show heeft een naam nodig');
+  assert.equal(unnamed.type === 'error' && unnamed.message, 'a new show needs a name');
   assert.equal((await e.request({ type: 'saveShow', name: 'Zaterdag' })).type, 'ack');
   const saved = await e.next('shows', (x) => x.shows.length === 1);
   const zat = saved.shows[0]!;
@@ -456,7 +456,7 @@ test('profiel: groepen + mixstand van aux 0 op aux 1 zetten', async (t) => {
   const from = e.msgs.length;
   assert.equal((await e.request({ type: 'applyProfile', aux: 1, id: jan.id })).type, 'ack');
   const notice = await e.next('notice', () => true, 3000, from);
-  const n = Number(/: (\d+) wijziging/.exec(notice.message)?.[1]);
+  const n = Number(/: (\d+) change/.exec(notice.message)?.[1]);
   assert.ok(n >= 3, notice.message);
   const groups = await e.next('groups', (x) => x.aux === 1, 3000, from);
   assert.deepEqual(groups.groups.map((g) => g.name), ['Drums']);
@@ -475,7 +475,7 @@ test('profiel: groepen + mixstand van aux 0 op aux 1 zetten', async (t) => {
   // Nog eens toepassen: niets meer te doen.
   const again = e.msgs.length;
   await e.request({ type: 'applyProfile', aux: 1, id: jan.id });
-  assert.match((await e.next('notice', () => true, 3000, again)).message, /: 0 wijzigingen/);
+  assert.match((await e.next('notice', () => true, 3000, again)).message, /: 0 changes/);
 
   await e.request({ type: 'deleteProfile', id: jan.id });
   await e.next('profiles', (x) => x.profiles.length === 0);
@@ -563,9 +563,9 @@ test('bridge-status en live log voor de admin', async (t) => {
   assert.ok(st.status.auxes.some((a) => a.aux === 0 && a.status === 'ready'));
   const l = await c.next('logs');
   assert.deepEqual(l.entries.map((e) => e.line), ['eerste regel']);
-  logs.add('let op: iets');
+  logs.add('warning: something');
   const live = await c.next('log');
-  assert.equal(live.entry.line, 'let op: iets');
+  assert.equal(live.entry.line, 'warning: something');
   assert.equal(live.entry.level, 'warn');
 });
 
@@ -662,7 +662,7 @@ test('verzoek aan de engineer: alleen als die meekijkt, één per 10 s, gezien g
   await subscribed(phone, 1);
   const none = await phone.request({ type: 'requestEngineer', text: 'meer gitaar' });
   assert.equal(none.type, 'error');
-  assert.match((none as { message: string }).message, /niet online/);
+  assert.match((none as { message: string }).message, /not online/);
 
   const eng = await connect();
   await eng.request({ type: 'login', pin: '1234' });

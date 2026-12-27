@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="nl">
+<html lang="en">
   <head>
     <meta charset="utf-8" />
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src http: https:" />
@@ -13,29 +13,29 @@
     </header>
     <main class="cols">
       <section class="panel" id="local">
-        <h2>Bridge op deze computer</h2>
+        <h2>Bridge on this computer</h2>
         <form id="start-form">
           <label class="field">
-            <span>Adres van de LV1</span>
+            <span>LV1 address</span>
             <span class="row">
-              <input id="lv1" placeholder="bijv. 192.168.8.214" required autocomplete="off" spellcheck="false" />
+              <input id="lv1" placeholder="e.g. 192.168.8.214" required autocomplete="off" spellcheck="false" />
               <button type="button" id="find">Test</button>
             </span>
             <small id="find-result" class="hint"></small>
           </label>
           <div class="row2">
-            <label class="field"><span>HTTP-poort</span><input id="httpPort" type="number" min="1" max="65535" /></label>
+            <label class="field"><span>HTTP port</span><input id="httpPort" type="number" min="1" max="65535" /></label>
             <label class="field">
-              <span><input id="https" type="checkbox" /> HTTPS-poort</span>
+              <span><input id="https" type="checkbox" /> HTTPS port</span>
               <input id="httpsPort" type="number" min="1" max="65535" />
             </label>
           </div>
           <div class="row2">
-            <label class="field"><span>Pincode engineer</span><input id="pin" type="password" autocomplete="off" placeholder="aanbevolen" /></label>
-            <label class="field"><span>Naam op het netwerk</span><input id="name" placeholder="LV1 Monitor (deze Mac)" /></label>
+            <label class="field"><span>Engineer PIN</span><input id="pin" type="password" autocomplete="off" placeholder="recommended" /></label>
+            <label class="field"><span>Name on the network</span><input id="name" placeholder="LV1 Monitor (this Mac)" /></label>
           </div>
           <div class="actions">
-            <button type="submit" class="primary" id="start">Bridge starten</button>
+            <button type="submit" class="primary" id="start">Start bridge</button>
           </div>
         </form>
         <div id="running" hidden>
@@ -52,8 +52,8 @@
             </div>
           </div>
           <div class="actions">
-            <button class="primary" id="open-local">Admin openen</button>
-            <button class="danger" id="stop">Bridge stoppen</button>
+            <button class="primary" id="open-local">Open admin</button>
+            <button class="danger" id="stop">Stop bridge</button>
           </div>
           <div class="log" id="log"></div>
         </div>
@@ -61,12 +61,12 @@
       </section>
 
       <section class="panel" id="remote">
-        <h2>Verbinden met een bridge</h2>
-        <p class="hint">Bridges op het netwerk (Bonjour). Draait de bridge op een andere computer, kies hem hier.</p>
-        <ul class="found" id="found"><li class="hint">Zoeken…</li></ul>
+        <h2>Connect to a bridge</h2>
+        <p class="hint">Bridges on the network (Bonjour). If the bridge runs on another computer, choose it here.</p>
+        <ul class="found" id="found"><li class="hint">Searching…</li></ul>
         <form id="remote-form" class="row">
-          <input id="remote-addr" placeholder="adres:poort, bijv. 192.168.8.20:8080" spellcheck="false" />
-          <button type="submit">Verbinden</button>
+          <input id="remote-addr" placeholder="address:port, e.g. 192.168.8.20:8080" spellcheck="false" />
+          <button type="submit">Connect</button>
         </form>
         <p class="error" id="remote-error" hidden></p>
       </section>

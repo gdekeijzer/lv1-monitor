@@ -275,10 +275,10 @@ struct StateEqMsg: Decodable { var snapshot: SnapshotEq? }
 /** "3 min geleden" enz. */
 func ago(_ ms: Double) -> String {
   let min = Int(((Date().timeIntervalSince1970 * 1000 - ms) / 60000).rounded())
-  if min < 1 { return "zojuist" }
-  if min < 60 { return "\(min) min geleden" }
+  if min < 1 { return "just now" }
+  if min < 60 { return "\(min) min ago" }
   let h = Int((Double(min) / 60).rounded())
-  return h < 48 ? "\(h) uur geleden" : "\(Int((Double(h) / 24).rounded())) dagen geleden"
+  return h < 48 ? "\(h) h ago" : "\(Int((Double(h) / 24).rounded())) days ago"
 }
 
 func fmtHz(_ hz: Double) -> String {
@@ -288,11 +288,11 @@ func fmtHz(_ hz: Double) -> String {
 /** Naam van een kanaalsoort. */
 func typeName(_ type: Int) -> String {
   switch type {
-  case 1: return "Groepsbussen"
-  case 2: return "FX-returns"
-  default: return "Ingangen"
+  case 1: return "Group buses"
+  case 2: return "FX returns"
+  default: return "Inputs"
   }
 }
 
 /** Kleurnamen bij Theme.palette (voor menu's). */
-let paletteNames = ["Rood", "Paars", "Oranje", "Blauw", "Groen", "Geel", "Roze", "Cyaan"]
+let paletteNames = ["Red", "Purple", "Orange", "Blue", "Green", "Yellow", "Pink", "Cyan"]

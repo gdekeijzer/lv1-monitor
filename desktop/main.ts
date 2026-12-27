@@ -81,7 +81,7 @@ function home() {
 /** Alleen het startscherm (lokaal bestand) mag de bridge bedienen; de admin-pagina's niet. */
 function fromLauncher(e: IpcMainInvokeEvent) {
   const url = e.senderFrame?.url ?? '';
-  if (!url.startsWith('file:')) throw new Error('niet toegestaan vanaf deze pagina');
+  if (!url.startsWith('file:')) throw new Error('not allowed from this page');
 }
 
 function statusOf() {
@@ -108,7 +108,7 @@ ipcMain.handle('bridge:start', async (e, s: Settings) => {
     dataDir: dataDir(),
     webRoot: join(root, 'web', 'dist'),
   };
-  if (!opts.lv1) throw new Error('vul het adres van de LV1 in');
+  if (!opts.lv1) throw new Error("enter the LV1's address");
   service = new BridgeService(opts);
   service.on('log', (entry) => {
     if (win && win.webContents.getURL().startsWith('file:')) win.webContents.send('bridge:log', entry);
@@ -118,7 +118,7 @@ ipcMain.handle('bridge:start', async (e, s: Settings) => {
   } catch (err) {
     const code = (err as NodeJS.ErrnoException).code;
     service = undefined;
-    if (code === 'EADDRINUSE') throw new Error(`poort ${s.httpPort} of ${s.httpsPort} is al in gebruik (draait er al een bridge?)`);
+    if (code === 'EADDRINUSE') throw new Error(`port ${s.httpPort} or ${s.httpsPort} is already in use (is a bridge already running?)`);
     throw err;
   }
   return statusOf();
@@ -137,7 +137,7 @@ ipcMain.handle('lv1:find', async (e, host: string) => {
 });
 ipcMain.handle('open', (e, url: string) => {
   fromLauncher(e);
-  if (!/^https?:\/\/[^/]+\/admin/.test(url)) throw new Error('ongeldig adres');
+  if (!/^https?:\/\/[^/]+\/admin/.test(url)) throw new Error('invalid address');
   void win?.loadURL(url);
 });
 // Mag vanaf elke pagina: terug naar het startscherm.
@@ -151,10 +151,10 @@ function buildMenu() {
       {
         label: 'Bridge',
         submenu: [
-          { label: 'Startscherm', accelerator: 'CmdOrCtrl+0', click: home },
+          { label: 'Start screen', accelerator: 'CmdOrCtrl+0', click: home },
           { type: 'separator' },
           {
-            label: 'Bridge stoppen',
+            label: 'Stop bridge',
             click: async () => {
               const s = service;
               service = undefined;

@@ -190,10 +190,10 @@ struct PanKnob: View {
         }
     )
     .onTapGesture(count: 2) { onChange(0, true) }
-    .help("Pan: verticaal slepen, dubbelklik = midden")
+    .help("Pan: drag vertically, double-click = center")
     .accessibilityElement()
     .accessibilityLabel(label)
-    .accessibilityValue(value.rounded() == 0 ? "midden" : (value < 0 ? "links " : "rechts ") + String(Int(abs(value))))
+    .accessibilityValue(value.rounded() == 0 ? "center" : (value < 0 ? "left " : "right ") + String(Int(abs(value))))
     .accessibilityAdjustableAction { dir in onChange(min(45, max(-45, value + (dir == .increment ? 5 : -5))), true) }
   }
 }

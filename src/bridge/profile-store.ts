@@ -54,7 +54,7 @@ export class ProfileStore {
     if (def.id && !old) return undefined;
     const p: Profile = {
       id: old?.id ?? randomUUID(),
-      name: def.name ?? old?.name ?? 'Profiel',
+      name: def.name ?? old?.name ?? 'Profile',
       updated: Date.now(),
       fromAux: def.fromAux,
       groups: structuredClone(def.groups),

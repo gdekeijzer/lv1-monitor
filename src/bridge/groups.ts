@@ -62,7 +62,7 @@ export class GroupMover {
    * lager/hoger zijn dan gevraagd als een grens bereikt is.
    */
   move(group: GroupDef, value: number): number {
-    if (!Number.isFinite(value)) throw new RangeError('groepspositie moet een eindig getal zijn');
+    if (!Number.isFinite(value)) throw new RangeError('group position must be a finite number');
     let g = this.gestures.get(group.id);
     if (!g) {
       const bases = new Map<string, { ch: ChannelRef; db: number }>();

@@ -12,11 +12,11 @@ test('logbuffer: niveau, maximum en live', () => {
   const seen: string[] = [];
   b.on('entry', (e) => seen.push(e.level));
   b.add('[aux 0] ready');
-  b.add('let op: geen pincode');
-  b.add('certificaat maken mislukt');
+  b.add('warning: no PIN');
+  b.add('creating the certificate failed');
   b.add('vierde');
   assert.deepEqual(seen, ['info', 'warn', 'error', 'info']);
-  assert.deepEqual(b.recent().map((e) => e.line), ['let op: geen pincode', 'certificaat maken mislukt', 'vierde']);
+  assert.deepEqual(b.recent().map((e) => e.line), ['warning: no PIN', 'creating the certificate failed', 'vierde']);
   assert.equal(b.recent(1)[0]!.seq, 4);
 });
 
@@ -41,7 +41,7 @@ test('service: starten, status met LV1, stoppen en opnieuw starten', async (t) =
   assert.equal(svc.status().detail!.lv1.status, 'ready');
   const health = await (await fetch(`http://127.0.0.1:${st.httpPort}/health`)).json();
   assert.equal(health.ok, true);
-  assert.ok(svc.logs.recent().some((e) => e.line.includes('bridge luistert')));
+  assert.ok(svc.logs.recent().some((e) => e.line.includes('bridge listening')));
   await svc.stop();
   assert.equal(svc.status().running, false);
   await assert.rejects(fetch(`http://127.0.0.1:${st.httpPort}/health`));

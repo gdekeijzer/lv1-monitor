@@ -292,7 +292,7 @@ export class BridgeServer {
       return;
     }
     res.writeHead(404, { 'content-type': 'text/plain' });
-    res.end('niet gevonden\n');
+    res.end('not found\n');
   }
 
   /** Statische bestanden van de PWA; onbekende paden krijgen index.html (app-routes). */
@@ -317,7 +317,7 @@ export class BridgeServer {
       file = extname(path) ? '' : path === '/admin' || path.startsWith('/admin/') ? join(base, 'admin', 'index.html') : join(base, 'index.html');
     }
     try {
-      if (!file) throw new Error('niet gevonden');
+      if (!file) throw new Error('not found');
       const body = await readFile(file);
       const type = MIME[extname(file)] ?? 'application/octet-stream';
       // index.html en de service worker nooit cachen, de gehashte assets wel.
@@ -326,7 +326,7 @@ export class BridgeServer {
       res.end(req.method === 'HEAD' ? undefined : body);
     } catch {
       res.writeHead(404, { 'content-type': 'text/plain' });
-      res.end('niet gevonden\n');
+      res.end('not found\n');
     }
   }
 
@@ -358,14 +358,14 @@ export class BridgeServer {
     ws.on('message', (data, isBinary) => {
       let msg: ClientMessage | undefined;
       try {
-        if (isBinary) throw new BadRequest('alleen tekstberichten (JSON)');
+        if (isBinary) throw new BadRequest('text messages only (JSON)');
         msg = JSON.parse(data.toString()) as ClientMessage;
-        if (typeof msg !== 'object' || msg === null) throw new BadRequest('bericht moet een JSON-object zijn');
+        if (typeof msg !== 'object' || msg === null) throw new BadRequest('message must be a JSON object');
         this.handle(session, msg);
         if (msg.req !== undefined) this.send(session, { type: 'ack', req: msg.req });
       } catch (err) {
-        const message = err instanceof SyntaxError ? 'ongeldige JSON' : (err as Error).message;
-        if (!(err instanceof BadRequest) && !(err instanceof SyntaxError)) this.log(`fout bij ${msg?.type}: ${message}`);
+        const message = err instanceof SyntaxError ? 'invalid JSON' : (err as Error).message;
+        if (!(err instanceof BadRequest) && !(err instanceof SyntaxError)) this.log(`error in ${msg?.type}: ${message}`);
         this.send(session, { type: 'error', req: msg?.req, message });
       }
     });
@@ -387,10 +387,10 @@ export class BridgeServer {
         }
         if (typeof m.pin !== 'string' || !samePin(m.pin, pin)) {
           s.badLogins++;
-          this.log(`verkeerde engineer-pincode (${s.badLogins}×)`);
+          this.log(`wrong engineer PIN (${s.badLogins}×)`);
           // Na vijf pogingen de verbinding dicht: raden kost dan een herverbinding per vijf.
-          if (s.badLogins >= MAX_BAD_LOGINS) setTimeout(() => s.ws.close(4003, 'te veel pogingen'), 50);
-          throw new BadRequest('verkeerde pincode');
+          if (s.badLogins >= MAX_BAD_LOGINS) setTimeout(() => s.ws.close(4003, 'too many attempts'), 50);
+          throw new BadRequest('wrong PIN');
         }
         s.role = 'engineer';
         this.send(s, { type: 'role', role: 'engineer' });
@@ -398,9 +398,9 @@ export class BridgeServer {
         return;
       }
       case 'identify': {
-        if (typeof m.device !== 'string' || !DEVICE_ID.test(m.device)) throw new BadRequest('device moet een ID van 8–64 tekens zijn');
+        if (typeof m.device !== 'string' || !DEVICE_ID.test(m.device)) throw new BadRequest('device must be an ID of 8–64 characters');
         s.device = m.device;
-        this.devices.seen(m.device, cleanName(m.name) ?? 'Apparaat');
+        this.devices.seen(m.device, cleanName(m.name) ?? 'Device');
         this.sendDevice(s);
         this.devicesChanged();
         return;
@@ -443,7 +443,7 @@ export class BridgeServer {
       case 'setEq': {
         const { aux, client } = this.ready(s, m.aux);
         const band = num(m.band, 'band');
-        if (!Number.isInteger(band) || band < 1 || band > 4) throw new BadRequest('band moet 1–4 zijn');
+        if (!Number.isInteger(band) || band < 1 || band > 4) throw new BadRequest('band must be 1–4');
         if (m.freq !== undefined) this.mark(s, aux, 'eq', String(band)), this.must(client.setEqFreq(band, num(m.freq, 'freq')));
         if (m.gain !== undefined) this.mark(s, aux, 'eq', String(band)), this.must(client.setEqGain(band, num(m.gain, 'gain')));
         return;
@@ -452,11 +452,11 @@ export class BridgeServer {
         this.requireEngineer(s);
         const aux = this.subscribed(s, m.aux);
         const g = m.group;
-        if (typeof g !== 'object' || g === null) throw new BadRequest('group ontbreekt');
-        if (typeof g.name !== 'string' || !g.name.trim()) throw new BadRequest('groep heeft een naam nodig');
-        if (!Array.isArray(g.members)) throw new BadRequest('members moet een lijst zijn');
-        if (g.id !== undefined && (typeof g.id !== 'string' || !g.id)) throw new BadRequest('id moet een tekst zijn');
-        if (g.color !== undefined && (typeof g.color !== 'string' || !COLOR.test(g.color))) throw new BadRequest('kleur moet #rrggbb zijn');
+        if (typeof g !== 'object' || g === null) throw new BadRequest('group is missing');
+        if (typeof g.name !== 'string' || !g.name.trim()) throw new BadRequest('a group needs a name');
+        if (!Array.isArray(g.members)) throw new BadRequest('members must be a list');
+        if (g.id !== undefined && (typeof g.id !== 'string' || !g.id)) throw new BadRequest('id must be a string');
+        if (g.color !== undefined && (typeof g.color !== 'string' || !COLOR.test(g.color))) throw new BadRequest('color must be #rrggbb');
         const members = dedupe(g.members.map(channel));
         if (g.id) this.movers.get(aux)?.forget(g.id);
         this.store.upsert(aux, { id: g.id, name: cleanName(g.name) ?? g.name.trim(), members, color: g.color });
@@ -467,7 +467,7 @@ export class BridgeServer {
       case 'deleteGroup': {
         this.requireEngineer(s);
         const aux = this.subscribed(s, m.aux);
-        if (!this.store.remove(aux, String(m.id))) throw new BadRequest(`onbekende groep '${m.id}'`);
+        if (!this.store.remove(aux, String(m.id))) throw new BadRequest(`unknown group '${m.id}'`);
         this.groupOff.delete(`${aux}|${String(m.id)}`);
         this.movers.get(aux)?.forget(String(m.id));
         this.toSubscribers(aux, { type: 'groups', aux, groups: this.groupStates(aux) });
@@ -487,20 +487,20 @@ export class BridgeServer {
         const patch: { name?: string; aux?: number | null } = {};
         if (m.name !== undefined) {
           const name = cleanName(m.name);
-          if (!name) throw new BadRequest('naam mag niet leeg zijn');
+          if (!name) throw new BadRequest('name cannot be empty');
           patch.name = name;
         }
         if (m.aux !== undefined) patch.aux = m.aux === null ? null : auxIndex(m.aux);
-        if (!this.devices.update(id, patch)) throw new BadRequest('onbekend apparaat');
+        if (!this.devices.update(id, patch)) throw new BadRequest('unknown device');
         this.applyDeviceChange(id);
         return;
       }
       case 'forgetDevice': {
         this.requireEngineer(s);
         const id = String(m.device);
-        if (!this.devices.remove(id)) throw new BadRequest('onbekend apparaat');
+        if (!this.devices.remove(id)) throw new BadRequest('unknown device');
         // Nog verbonden? Dan meldt hij zich bij de volgende verbinding als nieuw (los) apparaat.
-        for (const x of this.sessions) if (x.device === id) this.devices.seen(id, 'Apparaat');
+        for (const x of this.sessions) if (x.device === id) this.devices.seen(id, 'Device');
         this.applyDeviceChange(id);
         return;
       }
@@ -513,36 +513,36 @@ export class BridgeServer {
       case 'saveShow': {
         this.requireEngineer(s);
         const name = m.name === undefined ? undefined : cleanName(m.name);
-        if (m.name !== undefined && !name) throw new BadRequest('naam mag niet leeg zijn');
-        if (m.id === undefined && !name) throw new BadRequest('een nieuwe show heeft een naam nodig');
+        if (m.name !== undefined && !name) throw new BadRequest('name cannot be empty');
+        if (m.id === undefined && !name) throw new BadRequest('a new show needs a name');
         const show = this.shows.save({
           id: m.id === undefined ? undefined : String(m.id),
           name,
           groups: this.store.snapshot(),
           devices: this.devices.bindings(),
         });
-        if (!show) throw new BadRequest('onbekende show');
-        this.log(`show "${show.name}" bewaard`);
+        if (!show) throw new BadRequest('unknown show');
+        this.log(`show "${show.name}" saved`);
         this.showsChanged();
         return;
       }
       case 'loadShow': {
         this.requireEngineer(s);
         const show = this.shows.get(String(m.id));
-        if (!show) throw new BadRequest('onbekende show');
+        if (!show) throw new BadRequest('unknown show');
         this.loadShow(show);
         return;
       }
       case 'deleteShow': {
         this.requireEngineer(s);
-        if (!this.shows.remove(String(m.id))) throw new BadRequest('onbekende show');
+        if (!this.shows.remove(String(m.id))) throw new BadRequest('unknown show');
         this.showsChanged();
         return;
       }
       case 'reorderGroups': {
         this.requireEngineer(s);
         const aux = auxIndex(m.aux);
-        if (!Array.isArray(m.ids)) throw new BadRequest('ids moet een lijst zijn');
+        if (!Array.isArray(m.ids)) throw new BadRequest('ids must be a list');
         this.store.reorder(aux, m.ids.map(String));
         this.toSubscribers(aux, { type: 'groups', aux, groups: this.groupStates(aux) });
         this.showsChanged();
@@ -566,7 +566,7 @@ export class BridgeServer {
         const patch: { name?: string | null; color?: string | null } = {};
         if (m.name !== undefined) patch.name = m.name === null ? null : (cleanName(m.name) ?? null);
         if (m.color !== undefined) {
-          if (m.color !== null && (typeof m.color !== 'string' || !COLOR.test(m.color))) throw new BadRequest('kleur moet #rrggbb zijn');
+          if (m.color !== null && (typeof m.color !== 'string' || !COLOR.test(m.color))) throw new BadRequest('color must be #rrggbb');
           patch.color = m.color;
         }
         this.labels.setAux(aux, patch);
@@ -576,7 +576,7 @@ export class BridgeServer {
       case 'setChannelColor': {
         this.requireEngineer(s);
         const ch = channel(m.ch);
-        if (m.color !== null && (typeof m.color !== 'string' || !COLOR.test(m.color))) throw new BadRequest('kleur moet #rrggbb zijn');
+        if (m.color !== null && (typeof m.color !== 'string' || !COLOR.test(m.color))) throw new BadRequest('color must be #rrggbb');
         this.labels.setChannel(channelKey(ch), m.color);
         this.broadcast({ type: 'labels', channels: this.labels.get().channels });
         return;
@@ -599,8 +599,8 @@ export class BridgeServer {
         this.requireEngineer(s);
         const { aux, client } = this.ready(s, m.aux);
         const name = m.name === undefined ? undefined : cleanName(m.name);
-        if (m.name !== undefined && !name) throw new BadRequest('naam mag niet leeg zijn');
-        if (m.id === undefined && !name) throw new BadRequest('een nieuw profiel heeft een naam nodig');
+        if (m.name !== undefined && !name) throw new BadRequest('name cannot be empty');
+        if (m.id === undefined && !name) throw new BadRequest('a new profile needs a name');
         const st = client.state;
         const mix: ProfileMix = {
           // Alleen echte bronnen; aux-naar-aux (type 25) hoort niet in een profiel.
@@ -610,8 +610,8 @@ export class BridgeServer {
         };
         const groups = this.store.list(aux).map((g) => ({ name: g.name, members: g.members }));
         const p = this.profiles.save({ id: m.id === undefined ? undefined : String(m.id), name, fromAux: aux, groups, mix });
-        if (!p) throw new BadRequest('onbekend profiel');
-        this.log(`profiel "${p.name}" bewaard vanaf aux ${aux}`);
+        if (!p) throw new BadRequest('unknown profile');
+        this.log(`profile "${p.name}" saved from aux ${aux}`);
         this.profilesChanged();
         return;
       }
@@ -619,7 +619,7 @@ export class BridgeServer {
         this.requireEngineer(s);
         const { aux, client } = this.ready(s, m.aux);
         const p = this.profiles.get(String(m.id));
-        if (!p) throw new BadRequest('onbekend profiel');
+        if (!p) throw new BadRequest('unknown profile');
         // Groepen vervangen; een lopend gebaar op deze aux vervalt.
         this.store.setAux(aux, p.groups);
         this.forgetGroupOff(aux);
@@ -629,14 +629,14 @@ export class BridgeServer {
         this.showsChanged();
         const ops = mixOps(client, p.mix);
         this.runPaced(aux, ops);
-        const message = `Profiel "${p.name}" staat op ${this.auxName(aux)}: ${ops.length} ${ops.length === 1 ? 'wijziging' : 'wijzigingen'} naar de console`;
+        const message = `Profile "${p.name}" applied to ${this.auxName(aux)}: ${ops.length} ${ops.length === 1 ? 'change' : 'changes'} sent to the console`;
         this.log(message);
         this.send(s, { type: 'notice', message });
         return;
       }
       case 'deleteProfile': {
         this.requireEngineer(s);
-        if (!this.profiles.remove(String(m.id))) throw new BadRequest('onbekend profiel');
+        if (!this.profiles.remove(String(m.id))) throw new BadRequest('unknown profile');
         this.profilesChanged();
         return;
       }
@@ -662,7 +662,7 @@ export class BridgeServer {
         if (on !== this.dims.has(aux)) {
           if (on) {
             const before = client.state.master.db;
-            if (before === undefined) throw new BadRequest('het masterniveau is nog niet bekend');
+            if (before === undefined) throw new BadRequest('the master level is not known yet');
             this.must(client.setMasterGain(Math.max(-144, before - DIM_DB)));
             this.dims.set(aux, before);
           } else {
@@ -694,29 +694,29 @@ export class BridgeServer {
         return;
       }
       case 'pinChannel': {
-        if (!s.device) throw new BadRequest('meld dit apparaat eerst aan (identify)');
+        if (!s.device) throw new BadRequest('identify this device first');
         const ch = m.ch === null ? null : channel(m.ch);
-        if (!this.devices.update(s.device, { pinned: ch })) throw new BadRequest('onbekend apparaat');
+        if (!this.devices.update(s.device, { pinned: ch })) throw new BadRequest('unknown device');
         for (const x of this.sessions) if (x.device === s.device) this.sendDevice(x);
         return;
       }
       case 'requestEngineer': {
-        if (!s.device) throw new BadRequest('meld dit apparaat eerst aan (identify)');
-        if (typeof m.text !== 'string') throw new BadRequest('text moet een tekst zijn');
+        if (!s.device) throw new BadRequest('identify this device first');
+        if (typeof m.text !== 'string') throw new BadRequest('text must be a string');
         const text = m.text.replace(/\s+/g, ' ').trim().slice(0, MAX_REQUEST_TEXT);
-        if (!text) throw new BadRequest('het verzoek is leeg');
+        if (!text) throw new BadRequest('the request is empty');
         const now = Date.now();
         const last = this.lastRequest.get(s.device);
-        if (last !== undefined && now - last < REQUEST_GAP_MS) throw new BadRequest('even wachten: één verzoek per 10 seconden');
+        if (last !== undefined && now - last < REQUEST_GAP_MS) throw new BadRequest('please wait: one request per 10 seconds');
         const engineers = [...this.sessions].filter((x) => x.watchDevices && x.role === 'engineer');
-        if (!engineers.length) throw new BadRequest('de engineer is nu niet online');
+        if (!engineers.length) throw new BadRequest('the engineer is not online right now');
         this.lastRequest.set(s.device, now);
         const d = this.devices.get(s.device);
         const aux = d?.aux ?? [...s.subs][0] ?? null;
         const request: EngineerRequest = {
           id: randomBytes(6).toString('hex'),
           device: s.device,
-          deviceName: d?.name ?? 'Apparaat',
+          deviceName: d?.name ?? 'Device',
           aux,
           ...(aux !== null ? { auxName: this.consoleInfo().auxes.find((a) => a.index === aux)?.name ?? `Aux ${aux + 1}` } : {}),
           text,
@@ -724,7 +724,7 @@ export class BridgeServer {
         };
         this.requests.set(request.id, request);
         while (this.requests.size > MAX_OPEN_REQUESTS) this.requests.delete(this.requests.keys().next().value!);
-        this.log(`verzoek van "${request.deviceName}"${request.auxName ? ` (${request.auxName})` : ''}: ${text}`);
+        this.log(`request from "${request.deviceName}"${request.auxName ? ` (${request.auxName})` : ''}: ${text}`);
         this.toRequestParties(request.device, { type: 'request', request });
         return;
       }
@@ -737,7 +737,7 @@ export class BridgeServer {
         return;
       }
       default:
-        throw new BadRequest(`onbekend berichttype '${(m as { type?: unknown }).type}'`);
+        throw new BadRequest(`unknown message type '${(m as { type?: unknown }).type}'`);
     }
   }
 
@@ -752,7 +752,7 @@ export class BridgeServer {
   }
 
   private requireEngineer(s: Session) {
-    if (s.role !== 'engineer') throw new BadRequest('alleen de engineer mag dit');
+    if (s.role !== 'engineer') throw new BadRequest('only the engineer can do this');
   }
 
   // ---------------------------------------------------------------- apparaten
@@ -765,15 +765,15 @@ export class BridgeServer {
   /** Muzikant: alleen de eigen aux. Een los apparaat krijgt de eerste aux die het kiest. */
   private checkAuxAllowed(s: Session, aux: number) {
     if (!this.restricted(s)) return;
-    if (!s.device) throw new BadRequest('meld dit apparaat eerst aan (identify)');
-    const d = this.devices.get(s.device) ?? this.devices.seen(s.device, 'Apparaat');
+    if (!s.device) throw new BadRequest('identify this device first');
+    const d = this.devices.get(s.device) ?? this.devices.seen(s.device, 'Device');
     if (d.aux === null) {
       this.devices.update(d.id, { aux });
-      this.log(`apparaat "${d.name}" vast aan aux ${aux}`);
+      this.log(`device "${d.name}" locked to aux ${aux}`);
       this.applyDeviceChange(d.id);
       return;
     }
-    if (d.aux !== aux) throw new BadRequest(`deze telefoon hoort bij ${this.auxName(d.aux)}; vraag de engineer om te wisselen`);
+    if (d.aux !== aux) throw new BadRequest(`this phone belongs to ${this.auxName(d.aux)}; ask the engineer to change it`);
   }
 
   /** Na een wijziging: verbonden sessies van dit apparaat bijwerken en de lijst doorsturen. */
@@ -827,7 +827,7 @@ export class BridgeServer {
     }
     this.shows.setActive(show.id);
     for (const id of this.devices.applyBindings(show.devices)) this.applyDeviceChange(id);
-    this.log(`show "${show.name}" geladen`);
+    this.log(`show "${show.name}" loaded`);
     this.showsChanged();
   }
 
@@ -844,7 +844,7 @@ export class BridgeServer {
     const step = () => {
       const client = this.pool.get(aux);
       if (!client || client.status !== 'ready') {
-        if (i < ops.length) this.log(`[aux ${aux}] profiel afgebroken: ${ops.length - i} waarden niet verstuurd (geen verbinding)`);
+        if (i < ops.length) this.log(`[aux ${aux}] profile aborted: ${ops.length - i} values not sent (no connection)`);
         this.applying.delete(aux);
         return;
       }
@@ -939,24 +939,24 @@ export class BridgeServer {
 
   private subscribed(s: Session, raw: unknown): number {
     const aux = auxIndex(raw);
-    if (!s.subs.has(aux)) throw new BadRequest(`niet geabonneerd op aux ${aux}`);
+    if (!s.subs.has(aux)) throw new BadRequest(`not subscribed to aux ${aux}`);
     return aux;
   }
 
   private ready(s: Session, raw: unknown): { aux: number; client: Lv1Client } {
     const aux = this.subscribed(s, raw);
     const client = this.pool.get(aux);
-    if (!client || client.status !== 'ready') throw new BadRequest(`aux ${aux} is niet verbonden met de LV1`);
+    if (!client || client.status !== 'ready') throw new BadRequest(`aux ${aux} is not connected to the LV1`);
     return { aux, client };
   }
 
   private must(ok: boolean) {
-    if (!ok) throw new BadRequest('niet verstuurd: geen verbinding met de LV1');
+    if (!ok) throw new BadRequest('not sent: no connection to the LV1');
   }
 
   private group(aux: number, id: unknown): GroupDef {
     const g = this.store.find(aux, String(id));
-    if (!g) throw new BadRequest(`onbekende groep '${String(id)}'`);
+    if (!g) throw new BadRequest(`unknown group '${String(id)}'`);
     return g;
   }
 
@@ -1074,24 +1074,24 @@ export class BridgeServer {
 // ---------------------------------------------------------------- validatie
 
 function num(v: unknown, what: string): number {
-  if (typeof v !== 'number' || !Number.isFinite(v)) throw new BadRequest(`${what} moet een getal zijn`);
+  if (typeof v !== 'number' || !Number.isFinite(v)) throw new BadRequest(`${what} must be a number`);
   return v;
 }
 
 function bool(v: unknown, what: string): boolean {
-  if (typeof v !== 'boolean') throw new BadRequest(`${what} moet true of false zijn`);
+  if (typeof v !== 'boolean') throw new BadRequest(`${what} must be true or false`);
   return v;
 }
 
 function auxIndex(v: unknown): number {
-  if (typeof v !== 'number' || !Number.isInteger(v) || v < 0 || v >= MAX_AUX) throw new BadRequest('aux moet een index 0–63 zijn');
+  if (typeof v !== 'number' || !Number.isInteger(v) || v < 0 || v >= MAX_AUX) throw new BadRequest('aux must be an index 0–63');
   return v;
 }
 
 function channel(v: unknown): ChannelRef {
   const c = v as ChannelRef | null;
   if (typeof c !== 'object' || c === null || !Number.isInteger(c.type) || !Number.isInteger(c.index) || c.type < 0 || c.index < 0)
-    throw new BadRequest('kanaal moet { type, index } zijn met gehele getallen ≥ 0');
+    throw new BadRequest('channel must be { type, index } with integers ≥ 0');
   return { type: c.type, index: c.index };
 }
 
