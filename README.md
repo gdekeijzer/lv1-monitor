@@ -3,6 +3,9 @@
 Personal monitor mixes for Waves eMotion LV1: musicians control their own mix from their phone,
 the engineer sets everything up from a Mac or a browser.
 
+**[⬇ Download for Mac](https://github.com/gdekeijzer/lv1-monitor/releases/latest/download/LV1-Monitor.dmg)**
+(Apple Silicon, macOS 14 or newer) · [All releases](https://github.com/gdekeijzer/lv1-monitor/releases)
+
 Unofficial and still in testing, so try it on a spare mix first. Background, design decisions and
 the (reverse-engineered) protocol are in [CLAUDE.md](CLAUDE.md) (in Dutch, like the code comments).
 
@@ -11,6 +14,29 @@ the (reverse-engineered) protocol are in [CLAUDE.md](CLAUDE.md) (in Dutch, like 
 | ![Groups side by side](docs/screenshots/phone-1-groups.png) | ![All channels](docs/screenshots/phone-3-channels.png) | ![Fine adjust and pan](docs/screenshots/phone-4-fine-adjust.png) |
 
 ![The Mac app with a request from a musician](docs/screenshots/mac-2-group-and-request.png)
+
+## What it does
+
+- Musicians open a web page on their phone and get their own mix; nothing to install.
+- Groups side by side (drums, keys, vocals…), with every channel adjustable.
+- Their own channel (ME) up front, fine ±0.5 dB steps, undo and a lock.
+- DIM, group on/off and a "Request to engineer" button.
+- The engineer manages groups, shows, profiles and phones in the Mac app or a browser.
+
+Works with eMotion LV1 v16 and v17 (tested with v17.6). Newer features, such as DIM, group on/off
+and profiles, have so far only been tested against a simulated LV1, not on a real console.
+
+## Quick start
+
+1. [Download the DMG](https://github.com/gdekeijzer/lv1-monitor/releases/latest/download/LV1-Monitor.dmg),
+   open it and drag **LV1 Monitor** to Applications. The Mac must be on the same network as the LV1.
+2. Open the app. The first time, macOS says it can't check it, because it isn't notarized by Apple.
+   Click Done, go to System Settings → Privacy & Security and click **Open Anyway**.
+3. Allow **Local Network** access when macOS asks, otherwise the app can't find the LV1.
+4. Press ⌘, → **Bridge**, enter the LV1's IP address, set an engineer PIN and start the bridge.
+5. Musicians scan the QR code in the **Bridge** tab with their phone and pick their mix.
+
+## How it is built
 
 There are three parts:
 - **Bridge**: the only part that talks to the LV1 (Node.js).
@@ -21,6 +47,8 @@ The bridge and the admin come together in the **Mac app**. The admin also opens 
 `http://<bridge>:8080/admin`. The monitor app is at `http://<bridge>:8080/`.
 
 ## Mac app (native)
+
+[Download it](https://github.com/gdekeijzer/lv1-monitor/releases/latest) or build it yourself:
 
 ```bash
 npm run mac         # builds "macos/build/LV1 Monitor.app" (web apps, bridge and Node.js included)
@@ -200,5 +228,5 @@ own output is still in Dutch.
 
 ## License
 
-MIT, see [LICENSE](LICENSE). Unofficial and not made by Waves; "eMotion LV1" and "MyMon" are names of
+MIT, see [LICENSE](LICENSE). Included third-party software: [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt). Unofficial and not made by Waves; "eMotion LV1" and "MyMon" are names of
 Waves Audio.

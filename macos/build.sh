@@ -21,9 +21,11 @@ echo "• app samenstellen"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$RES/bridge"
 cp "$BIN" "$APP/Contents/MacOS/LV1Monitor"
+strip -S -x "$APP/Contents/MacOS/LV1Monitor"   # geen bouwpaden van deze Mac meesturen
 cp macos/Info.plist "$APP/Contents/Info.plist"
 cp "$OUT/bridge/main.mjs" "$RES/bridge/main.mjs"
 cp -R web/dist "$RES/bridge/web"
+cp LICENSE THIRD-PARTY-NOTICES.txt "$RES/"
 
 # Node.js meenemen, alleen voor deze processorarchitectuur (scheelt de helft).
 NODE="$(command -v node)"

@@ -13,7 +13,7 @@ import type { LogEntry } from './log-buffer.ts';
 
 export const PROTOCOL_VERSION = 1;
 /** Versie van de bridge (los van het berichtprotocol), zichtbaar in de admin en via mDNS. */
-export const BRIDGE_VERSION = '0.3.0';
+export const BRIDGE_VERSION = '0.5.0';
 
 type Req = { req?: string | number };
 

@@ -1,6 +1,6 @@
 {
   "name": "lv1-monitor-bridge",
-  "version": "0.3.0",
+  "version": "0.5.0",
   "private": true,
   "description": "Bridge tussen Waves eMotion LV1 en de monitor-app",
   "license": "MIT",
