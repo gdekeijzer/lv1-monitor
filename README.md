@@ -179,3 +179,7 @@ node src/cli.ts connect 192.168.8.214 --aux 0       # zoekt de poort zelf als --
 In de prompt: `help`, `show`, `info`, `gain kick -6`, `on 3 off`, `pan 2 -20`, `master -3`,
 `mute on`, `eq 2 gain 3`, `aux 1`, `sweep 1 -40 0 2` (fadersimulatie), `raw on`, `quit`.
 De verbinding herstelt zichzelf na wegvallen of een poortwissel; `info` toont hoe vaak.
+
+## Licentie
+
+MIT, zie [LICENSE](LICENSE). Niet officieel en niet gemaakt door Waves; "eMotion LV1" en "MyMon" zijn namen van Waves Audio.
